@@ -4,21 +4,21 @@ declare(strict_types=1);
 
 namespace App\Agent\Tools;
 
-use App\Agent\Memo\TemplateMemoWriter;
+use App\Agent\Memo\MemoComposer;
 use App\Agent\Tools\Contracts\Tool;
 use App\Domain\Claims\ClaimAssessor;
 use App\Models\Finding;
 use App\Models\Memo;
 
 /**
- * draft_review_memo (R0): writes a review memo for the claim's current version. In M1 the memo
- * comes from the deterministic template; the LLM memo and MemoValidator follow in M2.
+ * draft_review_memo (R0): writes a review memo for the claim's current version: an LLM draft that
+ * passed the MemoValidator, or the deterministic template (PRD 10.8). Either way `validated` is true.
  */
 final class DraftReviewMemoTool implements Tool
 {
     public function __construct(
         private readonly ClaimAssessor $assessor,
-        private readonly TemplateMemoWriter $writer,
+        private readonly MemoComposer $composer,
     ) {}
 
     public function name(): string
@@ -62,14 +62,16 @@ final class DraftReviewMemoTool implements Tool
         $claim = $ctx->claim->refresh();
         $findings = Finding::query()->whereKey($assessment->findingIds)->orderBy('rule_code')->orderBy('id')->get();
 
-        $memo = Memo::query()->create([
+        $memo = $this->composer->compose($claim, $findings, $assessment->suggestedAction, $ctx->run);
+
+        $stored = Memo::query()->create([
             'claim_id' => $claim->id,
             'run_id' => $ctx->run->id,
             'claim_version' => $claim->version,
-            'body_md' => $this->writer->write($claim, $findings, $assessment->suggestedAction),
+            'body_md' => $memo['body_md'],
             'validated' => true,
         ]);
 
-        return ['memo_id' => $memo->id, 'validated' => true, 'source' => 'template'];
+        return ['memo_id' => $stored->id, 'validated' => true, 'source' => $memo['source']];
     }
 }

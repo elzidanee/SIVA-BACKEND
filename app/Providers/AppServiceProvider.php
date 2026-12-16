@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Agent\Llm\FakeClient;
+use App\Agent\Llm\GeminiClient;
 use App\Agent\Llm\LlmClient;
+use App\Agent\Llm\RecordingClient;
+use App\Agent\Llm\ReplayClient;
+use App\Agent\Planner\LlmPlanner;
 use App\Agent\Planner\Planner;
 use App\Agent\Planner\RulePlanner;
 use App\Enums\Ability;
@@ -25,14 +29,18 @@ final class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(Planner::class, RulePlanner::class);
+        $this->app->bind(Planner::class, fn (): Planner => config('siva.agent.planner') === 'rule'
+            ? $this->app->make(RulePlanner::class)
+            : $this->app->make(LlmPlanner::class));
 
         $this->app->singleton(LlmClient::class, function (): LlmClient {
             $mode = (string) config('siva.llm.mode');
 
             return match ($mode) {
                 'fake' => new FakeClient,
-                default => throw new RuntimeException("LLM_MODE '{$mode}' belum tersedia."),
+                'live' => new RecordingClient(GeminiClient::fromConfig()),
+                'replay' => new ReplayClient((string) config('siva.llm.gemini.model')),
+                default => throw new RuntimeException("LLM_MODE '{$mode}' tidak dikenal (fake, live, replay)."),
             };
         });
     }
