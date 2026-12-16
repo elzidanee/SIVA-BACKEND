@@ -203,12 +203,14 @@ final class ApprovalTest extends TestCase
     }
 
     /**
-     * A lane B claim (missing medical resume) that went through triage and the agent.
+     * A lane B claim (missing medical resume) that went through triage and the agent. Clarification
+     * is switched off so the agent proposes a decision straight away.
      *
      * @return array{0: Claim, 1: Proposal}
      */
     private function claimReadyForReview(): array
     {
+        config(['siva.agent.max_clarification_cycles' => 0]);
         $claim = $this->importClaim(receiveDocuments: false);
         TriageClaim::dispatchSync($claim->id, $claim->version);
         $claim->refresh();

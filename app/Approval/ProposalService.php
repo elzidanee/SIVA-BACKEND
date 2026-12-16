@@ -6,11 +6,14 @@ namespace App\Approval;
 
 use App\Domain\Claims\ClaimAssessor;
 use App\Domain\Claims\EvidenceHasher;
+use App\Enums\ClarificationStatus;
 use App\Enums\DecisionAction;
+use App\Enums\DocType;
 use App\Enums\ProposalKind;
 use App\Enums\ProposalStatus;
 use App\Enums\ReasonCode;
 use App\Models\Claim;
+use App\Models\ClarificationRequest;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Support\CanonicalJson;
@@ -81,6 +84,66 @@ final class ProposalService
                 'kind' => ProposalKind::Decision->value,
                 'payload_hash' => $proposal->payload_hash,
                 'suggested_action' => $suggestedAction->value,
+            ]);
+
+            return $proposal;
+        });
+    }
+
+    /**
+     * A clarification proposal (PRD 10.6, 11.2) with its clarification request in status `proposed`.
+     * Nothing is sent to the hospital until a person approves it.
+     *
+     * @param  list<DocType>  $docTypes
+     */
+    public function proposeClarification(
+        Claim $claim,
+        array $docTypes,
+        string $messageDraft,
+        string $createdByType,
+        ?int $createdById,
+    ): Proposal {
+        return DB::transaction(function () use ($claim, $docTypes, $messageDraft, $createdByType, $createdById): Proposal {
+            $assessment = $this->assessor->recalculate($claim);
+            $claim->refresh();
+            $docTypeValues = array_map(fn (DocType $type): string => $type->value, $docTypes);
+
+            $this->supersedeOpen($claim, ProposalKind::Clarification);
+
+            $payload = [
+                'claim_id' => $claim->id,
+                'claim_version' => $claim->version,
+                'evidence_hash' => $assessment->evidenceHash,
+                'doc_types' => $docTypeValues,
+                'message_draft' => $messageDraft,
+            ];
+
+            $proposal = Proposal::query()->create([
+                'claim_id' => $claim->id,
+                'kind' => ProposalKind::Clarification,
+                'claim_version' => $claim->version,
+                'payload' => $payload,
+                'payload_hash' => CanonicalJson::hash($payload),
+                'suggested_action' => null,
+                'status' => ProposalStatus::Proposed,
+                'expires_at' => CarbonImmutable::now('UTC')->addMinutes((int) config('siva.proposal_ttl_minutes')),
+                'created_by_type' => $createdByType,
+                'created_by_id' => $createdById,
+            ]);
+
+            ClarificationRequest::query()->create([
+                'proposal_id' => $proposal->id,
+                'claim_id' => $claim->id,
+                'doc_types' => $docTypeValues,
+                'message_draft' => $messageDraft,
+                'status' => ClarificationStatus::Proposed,
+            ]);
+
+            $this->auditLog->append('proposal.created', $createdByType, $createdById, 'proposal', $proposal->id, [
+                'claim_id' => $claim->id,
+                'kind' => ProposalKind::Clarification->value,
+                'payload_hash' => $proposal->payload_hash,
+                'doc_types' => $docTypeValues,
             ]);
 
             return $proposal;

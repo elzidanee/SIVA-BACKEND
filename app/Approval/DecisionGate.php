@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace App\Approval;
 
 use App\Enums\ClaimStatus;
+use App\Enums\ClarificationStatus;
 use App\Enums\DecisionAction;
 use App\Enums\ProposalKind;
 use App\Enums\ProposalStatus;
+use App\Jobs\ResumeAgentRun;
+use App\Jobs\SendClarification;
+use App\Models\Approval;
 use App\Models\Claim;
+use App\Models\ClarificationRequest;
 use App\Models\Decision;
 use App\Models\Proposal;
 use App\Support\CanonicalJson;
@@ -69,6 +74,10 @@ final class DecisionGate
             }
         }
 
+        if ($proposal->kind === ProposalKind::Clarification) {
+            return $this->executeClarification($proposal, $approvals->last());
+        }
+
         if ($proposal->kind !== ProposalKind::Decision) {
             throw new LogicException("Eksekusi proposal jenis {$proposal->kind->value} belum tersedia.");
         }
@@ -111,5 +120,37 @@ final class DecisionGate
         ]);
 
         return new ApprovalResult($proposal, $decision, $claim);
+    }
+
+    /**
+     * Clarification (PRD 11.3 butir 7): approved → executed and sent to the hospital by
+     * SendClarification; rejected → declined, and the agent continues without it (D-018).
+     * No decision is written.
+     */
+    private function executeClarification(Proposal $proposal, Approval $approval): ApprovalResult
+    {
+        /** @var ClarificationRequest $request */
+        $request = ClarificationRequest::query()->where('proposal_id', $proposal->id)->lockForUpdate()->firstOrFail();
+        $approved = $approval->action === 'approve';
+
+        $proposal->status = $approved ? ProposalStatus::Executed : ProposalStatus::Declined;
+        $proposal->save();
+
+        $request->status = $approved ? ClarificationStatus::Approved : ClarificationStatus::Expired;
+        $request->save();
+
+        $this->auditLog->append($approved ? 'clarification.approved' : 'clarification.declined', 'user', $approval->approver_id, 'claim', $proposal->claim_id, [
+            'proposal_id' => $proposal->id,
+            'clarification_request_id' => $request->id,
+            'doc_types' => $request->doc_types,
+        ]);
+
+        if ($approved) {
+            SendClarification::dispatch($proposal->id)->afterCommit();
+        } elseif ($proposal->created_by_type === 'agent' && $proposal->created_by_id !== null) {
+            ResumeAgentRun::dispatch((int) $proposal->created_by_id)->afterCommit();
+        }
+
+        return new ApprovalResult($proposal, null, Claim::query()->findOrFail($proposal->claim_id));
     }
 }

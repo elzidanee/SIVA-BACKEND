@@ -15,9 +15,15 @@ final class ToolRegistry
 {
     /** @var list<class-string<Tool>> */
     private const TOOLS = [
+        GetClaimBundleTool::class,
         RunRulesTool::class,
+        LookupTariffTool::class,
+        PeerBenchmarkTool::class,
+        DetectDuplicateEpisodeTool::class,
+        ExtractFromDocumentTool::class,
         CalcPriorityTool::class,
         DraftReviewMemoTool::class,
+        RequestClarificationTool::class,
         ProposeDecisionTool::class,
     ];
 

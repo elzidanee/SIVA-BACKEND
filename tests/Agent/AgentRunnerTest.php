@@ -12,6 +12,7 @@ use App\Agent\Planner\PlannedStep;
 use App\Agent\Planner\Planner;
 use App\Domain\Claims\ClaimAssessor;
 use App\Enums\ClaimStatus;
+use App\Enums\LineCategory;
 use App\Enums\RunStatus;
 use App\Jobs\RunAgent;
 use App\Models\AgentRun;
@@ -64,7 +65,7 @@ final class AgentRunnerTest extends TestCase
         $proposal = Proposal::query()->sole();
         $this->assertSame($memo->id, $proposal->payload['memo_id']);
         $this->assertSame([$finding->id], $proposal->payload['finding_ids']);
-        $this->assertSame('hold', $proposal->payload['suggested_action']);
+        $this->assertSame('release', $proposal->payload['suggested_action']);
         $this->assertSame('agent', $proposal->created_by_type);
         $this->assertSame($run->id, (int) $proposal->created_by_id);
     }
@@ -133,12 +134,18 @@ final class AgentRunnerTest extends TestCase
     }
 
     /**
+     * A lane B claim whose only finding is R10 (a medicine given after discharge), with every
+     * document received, so the planner goes straight to scoring, memo and proposal.
+     *
      * @return array{0: Claim, 1: AgentRun}
      */
     private function investigatingClaimWithRun(): array
     {
         Queue::fake([RunAgent::class]);
-        $claim = $this->importClaim(receiveDocuments: false);
+        $claim = $this->importClaim(lines: [
+            $this->line('IT001', LineCategory::Kamar, 3, '300000', '2026-11-02 09:00:00'),
+            $this->line('IT010', LineCategory::Obat, 2, '50000', '2026-11-09 09:00:00'),
+        ]);
         app(ClaimAssessor::class)->triage($claim);
 
         return [$claim->refresh(), app(AgentRunStarter::class)->start($claim)];

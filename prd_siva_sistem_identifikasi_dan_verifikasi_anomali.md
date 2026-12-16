@@ -544,11 +544,12 @@ Matriks peran: `verifier` tidak dapat memberi persetujuan kedua untuk release be
 `GET /dashboard/summary`
 ```json
 {"counts":{"by_lane":{"A":0,"B":0,"C":0},"by_status":{}},
+ "prevented_dispute_amount":"0.00",
  "override_rate":{"decided":0,"overridden":0,"rate":"0.00"},
  "sampling":{"sampled":0,"reviewed":0,"flagged":0},
  "latest_evaluation":null}
 ```
-`override_rate`: persentase keputusan manusia (jenis `decision`) yang `action`-nya berbeda dari `suggested_action` proposal. `sampling.flagged`: klaim sampled yang diputuskan `hold` atau `reject`.
+`prevented_dispute_amount`: total `total_amount` klaim yang diputuskan `held` atau `rejected` sebelum dilepas ke penjamin (P1, untuk metrik dampak ekonomi digital). `override_rate`: persentase keputusan manusia (jenis `decision`) yang `action`-nya berbeda dari `suggested_action` proposal. `sampling.flagged`: klaim sampled yang diputuskan `hold` atau `reject`.
 
 ---
 
@@ -645,6 +646,13 @@ Prioritas: **P0** wajib, **P1** wajib sebelum freeze, **P2** stretch. Freeze fit
 - [ ] P1 Uji penuh, penanganan kegagalan LLM, README lengkap, daftar library dan lisensi
 - [ ] P2 Mode review buta, pengingat tenggat klarifikasi
 **Freeze 31 Desember.**
+
+### 17.1 Fitur Unggulan Demo & Diferensiasi Lomba (P1/P2, Opsional setelah P0)
+1. **Prevented Dispute Value (`prevented_dispute_amount`, P1):** Menampilkan total nilai Rupiah klaim bermasalah yang berhasil ditahan/ditolak sebelum keluar ke penjamin pada `/dashboard/summary`, dipadukan dengan `override_rate` untuk kalibrasi kolaborasi manusia–AI.
+2. **Before vs After Clarification & Live Agent Trace (Sudah didukung P0):** Frontend Next.js memvisualisasikan perubahan `score` dan temuan antar `claim_version` sebelum dan sesudah dokumen dari `HospitalSimulator` masuk, bersama *timeline* `agent_steps` (`LLM` vs `RuleFallback`, `latency_ms`).
+3. **Live Security & Tamper-Proof Demo (Sudah didukung P0/P1):** Mendemonstrasikan ketahanan *prompt injection* (`CL-0099`) langsung di *Agent Trace* dan status verifikasi rantai hash `GET /audit/verify` pada panel Audit.
+4. **Self-Validating Explainability Badge (P0/P1):** Menampilkan status verifikasi deterministik `MemoValidator` (`validated` dan sumber `llm`/`template`) pada panel Memo agar terjamin nol halusinasi angka.
+5. **Blind Review Mode (P2):** Opsi UI untuk menyembunyikan `suggested_action` agen sampai verifikator selesai meninjau bukti temuan, guna mencegah *automation bias*.
 
 ---
 

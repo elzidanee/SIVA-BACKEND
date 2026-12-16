@@ -52,6 +52,8 @@ return [
 
     'simulator' => [
         'delay_seconds' => (int) env('SIM_DELAY_SECONDS', 8),
+        // Demo fixture whose simulated reply carries an injected instruction (PRD 16.3).
+        'prompt_injection_claim_nos' => ['CL-0099'],
     ],
 
     'seed' => (int) env('SEED', 1234),

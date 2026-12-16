@@ -27,6 +27,10 @@ final class ToolInputValidator
             $errors[] = "{$path}: nilai tidak diizinkan";
         }
 
+        if (is_string($value) && isset($schema['maxLength']) && mb_strlen($value) > $schema['maxLength']) {
+            $errors[] = "{$path}: maksimal {$schema['maxLength']} karakter";
+        }
+
         if (is_string($value) && isset($schema['pattern']) && preg_match('/'.$schema['pattern'].'/', $value) !== 1) {
             $errors[] = "{$path}: format tidak sesuai";
         }
@@ -38,6 +42,10 @@ final class ToolInputValidator
         if (is_array($value) && array_is_list($value) && isset($schema['items'])) {
             if (isset($schema['maxItems']) && count($value) > $schema['maxItems']) {
                 $errors[] = "{$path}: maksimal {$schema['maxItems']} item";
+            }
+
+            if (isset($schema['minItems']) && count($value) < $schema['minItems']) {
+                $errors[] = "{$path}: minimal {$schema['minItems']} item";
             }
 
             foreach ($value as $index => $item) {
