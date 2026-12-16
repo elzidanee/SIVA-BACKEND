@@ -107,7 +107,7 @@ Antarmuka `Tool` ditambah `outputSchema()` agar keluaran tool divalidasi (Bagian
 - Status `expired`/`superseded` disimpan dulu, baru galat 410/409 dilempar, agar perubahan status tidak ikut di-rollback.
 - Galat `TAMPERED` dicatat sebagai peristiwa audit `decision.tampered` di luar transaksi yang gagal.
 - `signed_at` dibulatkan ke detik agar hash persetujuan dapat dihitung ulang persis dari data tersimpan.
-- Persetujuan ganda (P1) belum diterapkan; ditambahkan di M2.
+- Persetujuan ganda (P1) belum diterapkan; ditambahkan di M2 (D-041).
 
 ### D-030 Data sintetis M1
 - Klaim bersih dibuat agar tidak memicu aturan mana pun: harga median ±15% dan tidak melebihi `max_ref`, kode dan pasangan dari tabel referensi, tiap item sekali, tanggal di dalam masa rawat, dan klaim satu anggota berjarak ≥33 hari (menghindari R03/R11).
@@ -124,6 +124,50 @@ Diputuskan pemilik proyek pada 17 Des 2026. Loop tool-calling di Laravel AI SDK 
 
 ### D-033 Model Gemini
 `GEMINI_MODEL=gemini-3.5-flash-lite` (stabil, tanpa alias `-latest`/`-preview`). Diuji 16 Des 2026: JSON valid dalam ±7 detik, sedangkan `gemini-3.6-flash` melewati batas 20 detik saat server padat. Dapat diganti lewat `.env`.
+
+### D-034 Aturan M2 melewati data yang tidak dapat dinilai
+R06, R07 dan R08 tidak membuat temuan untuk kode diagnosis/prosedur yang tidak ada di referensi, dan R06 juga tidak untuk tanggal terbalik. Keduanya sudah ditangkap R12 dan R10, sehingga satu cacat tidak dihitung berkali-kali. R11 mengabaikan pasangan yang sudah menjadi R03. R05 butuh minimal 10 klaim sejawat (dx dan kelas kamar sama); bila kurang, tidak ada temuan.
+
+### D-035 Desain suntikan anomali (PRD 16.2)
+- Tiga diagnosis terakhir dicadangkan untuk kelompok sejawat R05 (12 klaim per kelompok, kelas K2/K3/K1); klaim alami memakai 27 diagnosis lainnya.
+- Suntikan yang membutuhkan klaim lanjutan (R03, R11) atau rawat panjang (R06) memakai klaim terakhir tiap anggota, supaya tidak bertabrakan dengan klaim lain anggota itu.
+- Tiga anomali severity 2 (CL-0008 R04, CL-0062 R07, CL-0161 R11) tetap jatuh di lane A. Ini sesuai skor PRD dan menjadi angka `missed_in_lane_a` di evaluasi.
+- `TriageSeeder` memaksa `sampled = true` untuk CL-0071 (fixture 16.3); klaim lain mengikuti rumus crc32.
+- CL-0017: resume dari simulator memakai tanggal keluar yang sama dengan klaim, sehingga setelah dokumen diterima R09 hilang tetapi R04 dan R06 tetap (skor turun dari 33 ke 27, usulan tetap `hold`).
+
+### D-036 Indeks pencarian klaim
+Migrasi `add_lookup_indexes` menambah indeks untuk kolom yang dipakai aturan dan agen (anggota+tanggal keluar, dx+kelas kamar, `claim_id` di baris/dokumen/klarifikasi, `proposal_id` di persetujuan/klarifikasi, klaim+versi di memo). PostgreSQL tidak mengindeks foreign key otomatis; tanpa indeks ini seed penuh butuh ±4 menit.
+
+### D-037 RulePlanner M2 (PRD 10.4)
+- Lookup pendukung (`lookup_tariff`, `peer_benchmark`, `detect_duplicate_episode`) dihitung sekali per run; `run_rules`, `calc_priority`, `draft_review_memo` dan `propose_decision` diulang per versi klaim.
+- `lookup_tariff` paling banyak 3 kali per run.
+- Dokumen yang baru diterima dicatat di langkah `note` `{reason: documents_received, received_document_ids}`; planner mengekstrak dokumen-dokumen itu dulu sebelum menilai ulang.
+- Di `phpunit.xml`, `AGENT_PLANNER=rule`; di `.env`, `llm`.
+
+### D-038 Alur klarifikasi dan audit
+- Peristiwa audit tambahan: `clarification.approved`, `clarification.declined`, `run.paused`, `run.resumed`, `proposal.expired`.
+- Klarifikasi yang ditolak atau kedaluwarsa (`ExpireProposals`, tiap menit) melanjutkan run tanpa dokumen (D-018).
+- Dokumen dari faskes hanya dikirim ke LLM di dalam `<dokumen>…</dokumen>` dengan perintah untuk mengabaikan instruksi di dalamnya; hasil ekstraksi divalidasi skema dan selisih dengan data klaim hanya dilaporkan, tidak mengubah klaim.
+
+### D-039 LlmPlanner
+- Pilihan LLM diterima hanya bila tool ada di allowlist run, argumen lolos skema, `claim_id` sama, dan sesuai keadaan run: tidak mengulang tool dengan argumen sama di versi yang sama, ekstraksi hanya untuk dokumen tertunda, klarifikasi hanya bila ada R09, skor/memo tidak selagi dokumen tertunda, usulan hanya setelah memo versi ini.
+- Satu percobaan perbaikan; bila tetap tidak valid, langkah `fallback` dicatat dan `RulePlanner` memilih tool.
+- Bila LLM tidak dapat dihubungi, sisa run memakai `RulePlanner` tanpa mencoba lagi.
+- Kunci `llm_cache` = sha256 kanonik `{model, messages}` (tanpa `run_id`), sehingga replay berlaku lintas run.
+
+### D-040 Memo LLM
+`MemoComposer` meminta memo ke LLM dari data hasil kode saja. `MemoValidator` menolak memo yang kehilangan salah satu dari empat judul, merujuk `[F-id]` di luar temuan versi ini atau melewatkan salah satunya, memuat angka/tanggal yang tidak ada di klaim atau bukti (format Indonesia dan Inggris dinormalkan), menyebut aksi selain usulan kode, atau memuat kata terlarang. Satu percobaan ulang, lalu templat. Sumber memo (`llm`/`template`) diturunkan dari penanda templat, tanpa kolom baru.
+
+### D-041 Persetujuan ganda dan batch
+- Persetujuan kedua harus dari pengguna lain berperan supervisor atau admin (PRD 13); verifier sebagai persetujuan kedua ditolak 403 `FORBIDDEN`. `DecisionGate` memeriksa ulang aturan ini sebelum eksekusi.
+- Hold atau reject klaim bernilai besar cukup satu persetujuan.
+- Klaim batch: lane A, `cleared`, tidak sampled, belum terkunci, dan di bawah `DUAL_APPROVAL_THRESHOLD`. Batch baru menandai batch terbuka sebelumnya `superseded`. Saat disetujui, setiap klaim dikunci dan dicek versi serta `evidence_hash`; satu klaim berubah membuat seluruh batch `STALE_PROPOSAL`.
+
+### D-042 Evaluasi
+Nilai precision, recall dan F1 disimpan sebagai string empat desimal (dibulatkan setengah ke atas); `null` bila penyebut nol. Evaluasi membaca temuan versi klaim terkini. Kode di `app/Domain/Evaluation` boleh membaca `ground_truth`; `app/Agent` tetap tidak.
+
+### D-043 CA bundle PHP lokal
+PHP XAMPP tidak membawa CA bundle, sehingga panggilan HTTPS ke Gemini gagal (`cURL error 60`). Di mesin pengembang, `curl.cainfo` dan `openssl.cafile` di `php.ini` diarahkan ke `C:\xampp\php\extras\ssl\cacert.pem` (cadangan `php.ini.bak-siva-ca`). Ini pengaturan mesin, bukan bagian repositori.
 
 ## Keputusan terbuka (PRD 19.3)
 1. Laravel AI SDK atau loop sendiri: **loop sendiri** (D-032).
