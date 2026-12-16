@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BatchController;
 use App\Http\Controllers\Api\V1\ClaimController;
 use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\EvaluationController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\ProposalController;
 use App\Http\Controllers\Api\V1\RunController;
@@ -38,6 +39,11 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function (): void {
     Route::post('/batch/lane-a/proposals', [BatchController::class, 'propose'])
         ->middleware('throttle:sensitive')
         ->name('batch.lane-a.proposals');
+
+    Route::get('/evaluation/latest', [EvaluationController::class, 'latest'])->name('evaluation.latest');
+    Route::post('/evaluation/run', [EvaluationController::class, 'run'])
+        ->middleware('throttle:sensitive')
+        ->name('evaluation.run');
 
     Route::get('/dashboard/summary', [DashboardController::class, 'summary'])->name('dashboard.summary');
 
