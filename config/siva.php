@@ -37,6 +37,19 @@ return [
 
     'sample_rate' => (float) env('SAMPLE_RATE', 0.10),
 
+    /*
+     * Lane and suggested-action rules (PRD 9.3).
+     */
+    'scoring' => [
+        'lane_a_max_score' => 20,
+        'lane_c_min_score' => 60,
+        'lane_a_max_severity' => 2,
+        'lane_forcing_rules' => ['R01', 'R03', 'R10'],
+        'hold_min_score' => 20,
+    ],
+
+    'active_rule_pack_version' => 'v0',
+
     'simulator' => [
         'delay_seconds' => (int) env('SIM_DELAY_SECONDS', 8),
     ],

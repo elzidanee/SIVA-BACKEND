@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\ClaimStatus;
 use App\Enums\Lane;
 use App\Support\Exceptions\ClaimLockedException;
+use App\Support\Exceptions\InvalidTransitionException;
 use Carbon\CarbonImmutable;
 use Database\Factories\ClaimFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -59,6 +60,20 @@ final class Claim extends Model
 
         self::updating($guard);
         self::deleting($guard);
+    }
+
+    /**
+     * Moves the claim to a new status following the state machine (PRD Bagian 13). Does not save.
+     *
+     * @throws InvalidTransitionException
+     */
+    public function transitionTo(ClaimStatus $next): void
+    {
+        if (! $this->status->canTransitionTo($next)) {
+            throw InvalidTransitionException::forClaim($this->id, $this->status, $next);
+        }
+
+        $this->status = $next;
     }
 
     public function isLocked(): bool
