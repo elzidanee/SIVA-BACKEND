@@ -47,12 +47,20 @@ final class RunAgent implements ShouldBeUnique, ShouldQueue
 
         $run = $runner->run($run);
 
-        $auditLog->append('run.completed', 'agent', $run->id, 'claim', $run->claim_id, [
+        $auditLog->append(self::auditEventFor($run->status), 'agent', $run->id, 'claim', $run->claim_id, [
             'run_id' => $run->id,
             'status' => $run->status->value,
             'step_count' => $run->step_count,
             'error' => $run->error,
         ]);
+    }
+
+    /**
+     * `run.paused` while the run waits for a person, otherwise `run.completed`.
+     */
+    public static function auditEventFor(RunStatus $status): string
+    {
+        return in_array($status, [RunStatus::WaitingApproval, RunStatus::WaitingClarification], true) ? 'run.paused' : 'run.completed';
     }
 
     public function failed(?Throwable $exception): void

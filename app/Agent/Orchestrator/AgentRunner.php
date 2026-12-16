@@ -27,7 +27,8 @@ use Throwable;
 
 /**
  * The agent loop (PRD 10.5): plan, validate, execute, log, repeat within the step budget.
- * Stops after propose_decision; on budget exhaustion it proposes `hold` with a template memo.
+ * Pauses after request_clarification and stops after propose_decision; on budget exhaustion it
+ * proposes `hold` with a template memo.
  */
 final class AgentRunner
 {
@@ -53,6 +54,43 @@ final class AgentRunner
             'tools' => array_keys($this->tools->all()),
         ], [], 'ok', 0);
 
+        return $this->loop($run);
+    }
+
+    /**
+     * Continues a run paused for clarification (PRD 10.6 butir 4): after the hospital answered,
+     * with the documents it sent, or after the clarification was declined or expired.
+     *
+     * @param  list<int>  $receivedDocumentIds
+     */
+    public function resume(AgentRun $run, array $receivedDocumentIds = []): AgentRun
+    {
+        $answered = $run->status === RunStatus::WaitingClarification;
+
+        DB::transaction(function () use ($run, $answered): void {
+            /** @var Claim $claim */
+            $claim = Claim::query()->whereKey($run->claim_id)->lockForUpdate()->firstOrFail();
+
+            if ($claim->status !== ClaimStatus::Investigating) {
+                $claim->transitionTo(ClaimStatus::Investigating);
+                $claim->save();
+            }
+
+            $run->forceFill([
+                'status' => RunStatus::Running,
+                'clarification_cycles' => $run->clarification_cycles + ($answered ? 1 : 0),
+            ])->save();
+        });
+
+        $this->logStep($run, StepType::Note, null, [], $answered
+            ? ['reason' => 'documents_received', 'received_document_ids' => array_values(array_map('intval', $receivedDocumentIds))]
+            : ['reason' => 'clarification_declined'], 'ok', 0);
+
+        return $this->loop($run);
+    }
+
+    private function loop(AgentRun $run): AgentRun
+    {
         while ($run->step_count < $run->max_steps) {
             $state = RunState::load($run);
             $step = $this->planner->next($state);
@@ -61,6 +99,10 @@ final class AgentRunner
                 $result = $this->executeTool($run, $state->claim, $step->tool, $step->args, $step->reason);
             } catch (Throwable $exception) {
                 return $this->fail($run, $exception);
+            }
+
+            if ($step->tool === 'request_clarification') {
+                return $this->pause($run, $state->claim->id, (int) $result['proposal_id']);
             }
 
             if ($step->tool === 'propose_decision') {
@@ -114,7 +156,7 @@ final class AgentRunner
             throw new InvalidArgumentException('Keluaran tool tidak valid: '.implode('; ', $outputErrors));
         }
 
-        $this->logStep($run, StepType::ToolResult, $toolName, ['claim_version' => $claim->version], $output, 'ok', $latency);
+        $this->logStep($run, StepType::ToolResult, $toolName, ['claim_version' => $claim->version, 'args' => $args], $output, 'ok', $latency);
 
         return $output;
     }
@@ -142,6 +184,24 @@ final class AgentRunner
         }
 
         return $this->complete($run, $claim->id, RunStatus::BudgetExhausted, ['proposal_id' => $proposal->id]);
+    }
+
+    /**
+     * request_clarification (R2) stops the run until a person decides (PRD 10.5).
+     */
+    private function pause(AgentRun $run, int $claimId, int $proposalId): AgentRun
+    {
+        DB::transaction(function () use ($run, $claimId): void {
+            /** @var Claim $claim */
+            $claim = Claim::query()->whereKey($claimId)->lockForUpdate()->firstOrFail();
+            $claim->transitionTo(ClaimStatus::WaitingApproval);
+            $claim->save();
+            $run->forceFill(['status' => RunStatus::WaitingApproval])->save();
+        });
+
+        $this->logStep($run, StepType::Note, null, [], ['status' => RunStatus::WaitingApproval->value, 'proposal_id' => $proposalId], 'ok', 0);
+
+        return $run;
     }
 
     /**
