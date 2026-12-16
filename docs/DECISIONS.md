@@ -50,6 +50,9 @@ Container mengikat `LlmClient` sesuai `LLM_MODE`. Di M0 baru mode `fake` yang te
 ### D-014 Audit `auth.login` ditunda ke M1
 `AuditLog::append` termasuk backlog M1. Peristiwa `auth.login` akan dicatat setelah service itu ada.
 
+### D-015 Dokumentasi API dengan Scramble (dev dependency)
+`dedoc/scramble` (MIT) membuat spesifikasi OpenAPI otomatis untuk rute `api/v1` di `/docs/api`, dengan skema keamanan bearer dari middleware `auth:sanctum`. Halaman hanya terbuka saat `APP_ENV=local` (middleware `RestrictedDocsAccess`), karena repositori dan tautan demo bersifat publik. Disetujui pemilik proyek pada 16 Des 2026. Masuk daftar library dan lisensi.
+
 ## Keputusan terbuka (PRD 19.3)
 1. Laravel AI SDK atau loop sendiri: belum diputuskan (target 17 Des).
 2. Dua koneksi database (P1): belum.
