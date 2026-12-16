@@ -1,0 +1,67 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Agent\Llm;
+
+use RuntimeException;
+use Throwable;
+
+/**
+ * Scripted LLM for tests: returns queued responses in order and records every call.
+ * Never calls a real API (PRD 18).
+ */
+final class FakeClient implements LlmClient
+{
+    /** @var list<string|Throwable> */
+    private array $queue = [];
+
+    /** @var list<array{messages: list<array{role: string, content: string}>, options: array<string, mixed>}> */
+    private array $calls = [];
+
+    /**
+     * Queues responses. Arrays are encoded as JSON; a Throwable is thrown when its turn comes.
+     *
+     * @param  string|array<mixed>|Throwable  ...$responses
+     */
+    public function push(string|array|Throwable ...$responses): self
+    {
+        foreach ($responses as $response) {
+            $this->queue[] = is_array($response)
+                ? json_encode($response, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                : $response;
+        }
+
+        return $this;
+    }
+
+    public function generate(array $messages, array $options = []): LlmResponse
+    {
+        $this->calls[] = ['messages' => $messages, 'options' => $options];
+
+        $next = array_shift($this->queue);
+
+        if ($next === null) {
+            throw new RuntimeException('FakeClient: tidak ada respons tersisa di antrean.');
+        }
+
+        if ($next instanceof Throwable) {
+            throw $next;
+        }
+
+        return new LlmResponse($next, 'fake');
+    }
+
+    /**
+     * @return list<array{messages: list<array{role: string, content: string}>, options: array<string, mixed>}>
+     */
+    public function calls(): array
+    {
+        return $this->calls;
+    }
+
+    public function remaining(): int
+    {
+        return count($this->queue);
+    }
+}

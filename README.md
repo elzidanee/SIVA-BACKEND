@@ -1,58 +1,252 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+<div align="center">
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+# SIVA — Sistem Identifikasi dan Verifikasi Anomali
 
-## About Laravel
+**Agentic Pre-Audit Backend for Healthcare Claim & Billing Verification**
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+[![PHP](https://img.shields.io/badge/PHP-8.5.13-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
+[![Laravel](https://img.shields.io/badge/Laravel-13.47.0-FF2D20?style=flat-square&logo=laravel&logoColor=white)](https://laravel.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Sanctum](https://img.shields.io/badge/Auth-Laravel_Sanctum_4.5-0F172A?style=flat-square)](https://laravel.com/docs/sanctum)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)](https://opensource.org/licenses/MIT)
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+*Built for **Tech League 2026 — Software Development** ("Agentic Era: Human-AI Collaboration in the Digital Economy")*
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+</div>
 
-## Learning Laravel
+---
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+> **Disclaimer Simulasi Fiktif:** Seluruh data pasien (`pseudo_id`), fasilitas kesehatan, kode diagnosis/prosedur, tarif referensi, dan aturan `R01–R12` di dalam repositori ini bersifat **simulasi sintetis dan fiktif** untuk keperluan riset dan kompetisi. Sistem ini tidak menggunakan data pribadi nyata dan tidak mengklaim kesesuaian dengan regulasi resmi mana pun (INA-CBG, JKN, atau penjamin tertentu).
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+---
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+## 1. Project Overview
 
-## Agentic Development
+**SIVA** adalah backend REST API (`/api/v1`) untuk sistem **pre-audit klaim rawat inap di sisi rumah sakit** sebelum klaim dilepas ke penjamin. SIVA memadukan **Mesin Aturan Deterministik**, **AI Agent dengan Tool Calling**, dan **Gerbang Persetujuan Manusia (*Human-in-the-Loop*)** yang terkunci secara kriptografis.
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+### Prinsip Desain Utama
+1. **LLM Tidak Menghitung & Tidak Memutuskan** — Skor risiko, tarif, tenggat, dan lane dihitung sepenuhnya oleh kode deterministik. LLM hanya memilih langkah berikutnya dari *allowlist* tool, mengekstrak data dokumen, dan menyusun draf memo/pesan.
+2. **Agen Tidak Punya Jalur Tulis ke Keputusan** — Agen hanya dapat membuat *proposal*. Perubahan status terminal (`released`, `held`, `rejected`) hanya dapat dieksekusi oleh `DecisionGate` setelah persetujuan manusia yang valid.
+3. **Alur `propose → approve → execute`** — Setiap aksi berisiko (`R2`) terikat `payload_hash`, `evidence_hash`, `claim_version`, `expires_at`, dan tanda tangan digital `Ed25519` (`sodium_crypto_sign_detached`).
+4. **Setiap Temuan Berbukti** — Setiap temuan merujuk ID aturan (`R01–R12`), baris tagihan (`claim_line_ids`), dan baris referensi pendukung dengan bahasa netral (*"indikasi ketidakwajaran"* / *"perlu ditinjau"*).
 
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```
+Next.js (BFF) ──HTTPS + Bearer Token──▶ Laravel 13 API (/api/v1)
+                                              │
+        ┌─────────────────────────────────────┼─────────────────────────────────────┐
+        ▼                                     ▼                                     ▼
+┌───────────────────┐              ┌──────────────────────┐              ┌──────────────────────┐
+│  Domain (Pure)    │              │  Agent Orchestrator  │              │  Approval & Audit    │
+│  • RuleEngine     │              │  • LlmPlanner        │              │  • ProposalService   │
+│  • Scorer & Lane  │              │  • RulePlanner       │              │  • Signer (Ed25519)  │
+│  • ClaimService   │              │  • 10 Allowlist Tools│              │  • DecisionGate      │
+└────────┬──────────┘              └──────────┬───────────┘              │  • Hash-Chain Audit  │
+         │                                    │                          └──────────┬───────────┘
+         └──────────────────────────┬─────────┴─────────────────────────────────────┘
+                                    ▼
+                        PostgreSQL 16 + Database Queue
+                   (Worker: queue:work + Scheduler: schedule:work)
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+---
 
-## Contributing
+## 2. Key Features
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+- **Deterministic Hybrid Triage (`R01–R12`):**
+  12 aturan deterministik untuk mendeteksi klaim duplikat, item ganda, pemecahan episode, tarif di atas referensi, total > persentil 95, lama rawat janggal, ketidaksesuaian tindakan–diagnosis, item tanpa indikasi, kelengkapan dokumen, inkonsistensi tanggal, rawat ulang cepat, dan kode tidak valid.
+- **Adaptive Agentic Loop (10 Allowlist Tools):**
+  `AgentRunner` menjalankan investigasi bertahap (maks. 12 langkah/run) dengan `LlmPlanner` (Gemini API) dan otomatis *fallback* ke `RulePlanner` deterministik bila API timeout/gagal. Seluruh langkah tercatat di `agent_steps` untuk panel *Agent Trace*.
+- **Pause & Resume Clarification (`HospitalSimulator`):**
+  Saat dokumen kurang (`R09`), agen mengajukan `request_clarification` (`waiting_approval`) → disetujui verifikator → dikirim ke Simulator RS (`waiting_clarification`) → simulator membalas dokumen sintetis → `ResumeAgentRun` mengekstrak dokumen & menghitung ulang skor.
+- **Cryptographic Human-in-the-Loop (`DecisionGate`):**
+  Persetujuan ditandatangani dengan `sodium_crypto_sign_detached`, mendukung **persetujuan ganda (*dual approval*)** untuk klaim bernilai besar (`≥ DUAL_APPROVAL_THRESHOLD`), menolak payload yang diubah (`TAMPERED`), proposal kedaluwarsa (`EXPIRED`), maupun versi klaim yang berubah (`STALE_PROPOSAL`).
+- **Tamper-Evident Hash-Chained Audit Log:**
+  Tabel `decisions` dan `audit_log` bersifat *insert-only* (dilindungi trigger PostgreSQL + `pg_advisory_xact_lock`) dengan verifikasi integritas rantai via `php artisan audit:verify` dan `GET /api/v1/audit/verify`.
+- **Prompt Injection & Zero-PII Guardrails:**
+  Teks dokumen dari faskes diperlakukan sebagai data tak tepercaya (`<dokumen>...</dokumen>`), hanya `pseudo_id` yang dikirim ke LLM, dan kode di `app/Agent/**` diisolasi dari tabel `ground_truth`, `decisions`, `approvals`, dan `audit_log`.
+- **Deterministic Seeding & Evaluation Harness:**
+  300 klaim sintetis (`SEED=1234`), skenario demo tetap (`CL-0017`, `CL-0042/43`, `CL-0063`, `CL-0071`, `CL-0099`, `CL-0120`), serta evaluasi `php artisan eval:run` (precision, recall, F1, dan *tool calling success rate*).
 
-## Code of Conduct
+---
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## 3. Tech Stack
 
-## Security Vulnerabilities
+| Layer | Teknologi | Versi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| **Language** | PHP | `8.5.13` | `declare(strict_types=1)`, backed enums, `ext-sodium` |
+| **Framework** | Laravel Framework | `13.47.0` | REST API (`/api/v1`), FormRequest, API Resource, Policy |
+| **Authentication** | Laravel Sanctum | `4.5.0` | Personal access token (8 jam) untuk Next.js BFF |
+| **Database & Queue** | PostgreSQL | `16` | `jsonb`, `pg_advisory_xact_lock`, DB queue & triggers |
+| **AI / LLM** | Gemini API (`LlmClient`) | Live / Replay / Fake | Structured JSON output + `llm_cache` replay fallback |
+| **Code Quality** | Laravel Pint | `1.33.0` | Opinionated PHP code formatter |
+| **Testing** | PHPUnit | `12.5.48` | Unit, Feature, dan Agent architecture tests |
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+---
 
-## License
+## 4. System Prerequisites
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Pastikan komponen berikut tersedia sebelum menjalankan backend:
+
+- **PHP `>= 8.3`** (diuji pada `8.5.13`) dengan ekstensi aktif:
+  - `pdo_pgsql`, `pgsql`
+  - `sodium` (untuk `sodium_crypto_sign_detached`)
+  - `curl`, `mbstring`, `openssl`
+- **Composer `2.x`**
+- **PostgreSQL `16`** (atau kompatibel)
+- **Gemini API Key** (opsional saat mode `fake` / `replay`, wajib untuk mode `live`)
+
+---
+
+## 5. Environment Variables
+
+Salin `.env.example` menjadi `.env` dan sesuaikan variabel berikut:
+
+| Variabel | Default | Keterangan |
+| :--- | :--- | :--- |
+| `APP_ENV` | `local` | Lingkungan aplikasi (`local` / `production`) |
+| `APP_KEY` | — | Dibuat otomatis oleh `php artisan key:generate` |
+| `APP_URL` | `http://localhost:8000` | Base URL backend API |
+| `DB_CONNECTION` | `pgsql` | Driver database utama (`pgsql`) |
+| `DB_HOST` | `127.0.0.1` | Host PostgreSQL |
+| `DB_PORT` | `5432` | Port PostgreSQL |
+| `DB_DATABASE` | `siva_backend` | Nama database PostgreSQL |
+| `DB_USERNAME` | `postgres` | Username PostgreSQL |
+| `DB_PASSWORD` | — | Password PostgreSQL |
+| `DB_GATE_*` | — | *(P1)* Koneksi `pgsql_gate` (role INSERT-only `decisions` & `audit_log`) |
+| `QUEUE_CONNECTION` | `database` | Driver antrean job (`TriageClaim`, `RunAgent`, dll.) |
+| `LLM_MODE` | `live` | Mode LLM: `live`, `replay`, atau `fake` |
+| `GEMINI_API_KEY` | — | API key Gemini utama (jangan di-commit) |
+| `GEMINI_API_KEY_BACKUP` | — | API key cadangan |
+| `GEMINI_MODEL` | — | Identifier model Gemini yang aktif |
+| `LLM_TIMEOUT_SECONDS` | `20` | Timeout per panggilan LLM |
+| `MAX_AGENT_STEPS` | `12` | Batas maksimum langkah agen per run |
+| `MAX_CLARIFICATION_CYCLES` | `2` | Batas maksimum siklus klarifikasi per run |
+| `SIGNING_PRIVATE_KEY` | — | Base64 private key Ed25519 (`php artisan siva:keygen`) |
+| `SIGNING_PUBLIC_KEY` | — | Base64 public key Ed25519 (`php artisan siva:keygen`) |
+| `PROPOSAL_TTL_MINUTES` | `60` | Masa berlaku proposal sebelum `expired` |
+| `HIGH_VALUE_THRESHOLD` | `20000000` | Ambang nilai klaim masuk Lane C (Rp) |
+| `DUAL_APPROVAL_THRESHOLD` | `20000000` | Ambang wajib persetujuan ganda untuk `release` (Rp) |
+| `SAMPLE_RATE` | `0.10` | Proporsi sampling wajib tinjau pada Lane A |
+| `SIM_DELAY_SECONDS` | `8` | Jeda simulasi balasan `HospitalSimulator` |
+| `SEED` | `1234` | Seed deterministik data sintetis |
+| `DEMO_PASSWORD` | — | Password untuk akun demo seeder |
+| `ALLOW_DEMO_RESET` | `false` | Set `true` hanya untuk lingkungan demo |
+
+---
+
+## 6. Getting Started
+
+```bash
+# 1. Clone repositori & masuk ke direktori backend
+git clone <repo-url>
+cd siva-backend
+
+# 2. Pasang dependency PHP
+composer install
+
+# 3. Siapkan environment & kunci aplikasi
+cp .env.example .env
+php artisan key:generate
+php artisan siva:keygen
+
+# 4. Pastikan database PostgreSQL `siva_backend` sudah dibuat, lalu jalankan migrasi & seeder
+php artisan migrate --seed
+
+# 5. Jalankan 3 proses backend (di terminal terpisah)
+php artisan serve
+php artisan queue:work --tries=3
+php artisan schedule:work
+```
+
+### Perintah Verifikasi & Utilitas
+
+```bash
+# Jalankan seluruh test suite
+php artisan test
+
+# Cek format kode sesuai standar Laravel Pint
+./vendor/bin/pint --test
+
+# Verifikasi integritas rantai hash audit_log
+php artisan audit:verify
+
+# Jalankan evaluasi precision, recall, F1 terhadap ground_truth
+php artisan eval:run
+
+# Reset data demo ke kondisi deterministik awal (jika ALLOW_DEMO_RESET=true)
+php artisan demo:reset
+```
+
+---
+
+## 7. Usage Example
+
+### Skenario Demo Utama: Klaim `CL-0017` (Investigasi → Klarifikasi → Keputusan)
+
+1. **Login sebagai Verifikator** untuk mendapatkan Sanctum Bearer token:
+   ```bash
+   curl -X POST http://localhost:8000/api/v1/auth/login \
+     -H "Content-Type: application/json" \
+     -H "Accept: application/json" \
+     -d '{"email":"verifier@siva.test","password":"<DEMO_PASSWORD>"}'
+   ```
+
+2. **Buka Antrean & Detail `CL-0017`:**
+   - `CL-0017` memiliki temuan awal **R04** (tarif ~3x referensi), **R06** (LOS di luar rentang), dan **R09** (`resume_medis` belum ada) → masuk **Lane B** (`investigating`).
+   - Agen memanggil `lookup_tariff`, `peer_benchmark`, lalu `request_clarification` (proposal R2) sehingga status menjadi `waiting_approval`.
+
+3. **Setujui Klarifikasi (Human-in-the-Loop):**
+   ```bash
+   curl -X POST http://localhost:8000/api/v1/proposals/{proposal_id}/approve \
+     -H "Authorization: Bearer <TOKEN>" \
+     -H "Content-Type: application/json" \
+     -d '{"action":"approve"}'
+   ```
+   - `SendClarification` menandai terkirim (`waiting_clarification`), lalu `HospitalSimulator` membalas dokumen sintetis setelah `SIM_DELAY_SECONDS`.
+   - `ResumeAgentRun` memanggil `extract_from_document`, menjalankan ulang `run_rules`, menghitung skor terbaru, menyusun memo (`draft_review_memo`), dan membuat `propose_decision`.
+
+4. **Polling Agent Trace (`GET /api/v1/runs/{id}?after_seq=0`)** & **Eksekusi Keputusan Akhir:**
+   ```bash
+   curl -X POST http://localhost:8000/api/v1/proposals/{decision_proposal_id}/approve \
+     -H "Authorization: Bearer <TOKEN>" \
+     -H "Content-Type: application/json" \
+     -d '{"action":"hold","reason_code":"NEEDS_AUDIT","reason_text":"Tarif dan lama rawat perlu ditinjau ulang."}'
+   ```
+   - `DecisionGate` memverifikasi tanda tangan Ed25519, menulis ke `decisions` + `audit_log`, dan mengunci klaim (`locked_at`).
+
+---
+
+## 8. Demo Credentials
+
+Seluruh akun demo dibuat oleh seeder menggunakan kata sandi dari variabel `DEMO_PASSWORD` pada `.env`:
+
+| Peran | Email | Kata Sandi | Hak Akses Utama |
+| :--- | :--- | :--- | :--- |
+| **Verifikator (Casemix)** | `verifier@siva.test` | `$DEMO_PASSWORD` | Antrean, detail klaim, jalankan agen, setujui klarifikasi, keputusan di bawah ambang nilai besar, batch Lane A |
+| **Supervisor** | `supervisor@siva.test` | `$DEMO_PASSWORD` | Semua hak Verifikator + persetujuan kedua (`dual approval`) untuk klaim bernilai besar, akses `/audit` & `/evaluation/latest` |
+| **Admin** | `admin@siva.test` | `$DEMO_PASSWORD` | Semua hak Supervisor + `demo:reset`, menjalankan `evaluation/run`, dan pengelolaan paket aturan |
+
+---
+
+## 9. License & Acknowledgments
+
+### Lisensi Proyek
+Proyek ini dilisensikan di bawah **MIT License**.
+
+### Daftar Pustaka & Lisensi (`composer.lock`)
+| Paket | Versi | Lisensi | Kegunaan |
+| :--- | :--- | :--- | :--- |
+| `laravel/framework` | `13.47.0` | MIT | Core web framework, queue, scheduler, Eloquent ORM |
+| `laravel/sanctum` | `4.5.0` | MIT | Autentikasi API token untuk Next.js BFF |
+| `laravel/tinker` | `3.2.0` | MIT | REPL interaktif Artisan |
+| `fakerphp/faker` | `1.24.1` | MIT | Generator data sintetis deterministik |
+| `laravel/boost` *(dev)* | `2.11.1` | MIT | Panduan & MCP tools pengembangan Laravel |
+| `laravel/pail` *(dev)* | `1.3.0` | MIT | Pemantauan log aplikasi secara langsung |
+| `laravel/pao` *(dev)* | `1.1.6` | MIT | Output pengujian teroptimasi untuk agen |
+| `laravel/pint` *(dev)* | `1.33.0` | MIT | Code formatter PHP |
+| `mockery/mockery` *(dev)* | `1.6.15` | BSD-3-Clause | Mocking library untuk unit testing |
+| `nunomaduro/collision` *(dev)* | `8.9.6` | MIT | Pelaporan error CLI/PHPUnit |
+| `phpunit/phpunit` *(dev)* | `12.5.48` | BSD-3-Clause | Test runner unit, feature, dan architecture tests |
+
+### Deklarasi Penggunaan Alat AI
+Sesuai ketentuan orisinalitas **Tech League 2026**, pengembangan proyek ini memanfaatkan asisten AI (**Google Gemini / Antigravity**) sebatas sebagai alat bantu untuk perancangan arsitektur, penyusunan dokumentasi teknis, *debugging*, dan *refactoring*. Seluruh logika bisnis, aturan deterministik, mekanisme persetujuan kriptografis, dan pengujian telah ditinjau serta dipahami sepenuhnya oleh tim pengembang.
