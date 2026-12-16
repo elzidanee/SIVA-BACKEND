@@ -53,6 +53,17 @@ Container mengikat `LlmClient` sesuai `LLM_MODE`. Di M0 baru mode `fake` yang te
 ### D-015 Dokumentasi API dengan Scramble (dev dependency)
 `dedoc/scramble` (MIT) membuat spesifikasi OpenAPI otomatis untuk rute `api/v1` di `/docs/api`, dengan skema keamanan bearer dari middleware `auth:sanctum`. Halaman hanya terbuka saat `APP_ENV=local` (middleware `RestrictedDocsAccess`), karena repositori dan tautan demo bersifat publik. Disetujui pemilik proyek pada 16 Des 2026. Masuk daftar library dan lisensi.
 
+## Celah PRD (dijawab 16 Desember 2026)
+
+### D-016 Keputusan individual klaim lane A `cleared`: MENUNGGU
+Bagian 13 mengizinkan `cleared → released|held` lewat keputusan individual, tetapi tidak ada endpoint atau tool yang membuat proposal keputusan untuk klaim `cleared` selain batch. Jawaban diserahkan ke anggota tim lain; belum diimplementasikan sampai ada keputusan.
+
+### D-017 R11 menghitung sendiri kondisi R03
+R11 melewati pasangan klaim yang memenuhi kondisi R03 (anggota, faskes, dan diagnosis sama, jeda 0–24 jam) dengan memeriksa kondisi itu sendiri, bukan membaca temuan R03. Dengan begitu setiap aturan tetap murni dan tidak bergantung pada urutan eksekusi (Bagian 9.1).
+
+### D-018 Klarifikasi ditolak dilanjutkan oleh `ResumeAgentRun`
+Bila proposal klarifikasi ditolak, `DecisionGate` men-dispatch `ResumeAgentRun` (run `waiting_approval → running`, klaim `waiting_approval → investigating`). Planner melihat klarifikasi berstatus `expired` dan tidak memintanya lagi pada siklus yang sama.
+
 ## Keputusan terbuka (PRD 19.3)
 1. Laravel AI SDK atau loop sendiri: belum diputuskan (target 17 Des).
 2. Dua koneksi database (P1): belum.
