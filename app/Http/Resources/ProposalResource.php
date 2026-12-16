@@ -28,6 +28,7 @@ final class ProposalResource extends JsonResource
             'payload_hash' => $this->payload_hash,
             'suggested_action' => $this->suggested_action?->value,
             'status' => $this->status->value,
+            'approvals' => $this->approvals_count ?? $this->approvals()->count(),
             'expires_at' => IsoTime::format($this->expires_at),
             'created_by_type' => $this->created_by_type,
             'created_at' => IsoTime::format($this->created_at),

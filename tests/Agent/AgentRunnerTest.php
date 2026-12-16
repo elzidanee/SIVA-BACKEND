@@ -126,6 +126,7 @@ final class AgentRunnerTest extends TestCase
     {
         Queue::fake([RunAgent::class]);
         $claim = $this->importClaim();
+        $claim->forceFill(['status' => ClaimStatus::Investigating])->save();
 
         app(AgentRunStarter::class)->start($claim);
 

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Agent\Orchestrator;
 
+use App\Enums\ClaimStatus;
 use App\Enums\RunStatus;
 use App\Jobs\RunAgent;
 use App\Models\AgentRun;
 use App\Models\Claim;
 use App\Support\Exceptions\ClaimLockedException;
+use App\Support\Exceptions\InvalidTransitionException;
 use App\Support\Exceptions\RunAlreadyActiveException;
 use Illuminate\Support\Facades\DB;
 
@@ -42,6 +44,16 @@ final class AgentRunStarter
 
             if ($hasActiveRun) {
                 throw new RunAlreadyActiveException("Klaim #{$locked->id} sudah memiliki run agen yang aktif.");
+            }
+
+            // A cleared lane A claim (e.g. sampled) is sent back to investigation (PRD 13).
+            if ($locked->status === ClaimStatus::Cleared) {
+                $locked->transitionTo(ClaimStatus::Investigating);
+                $locked->save();
+            }
+
+            if ($locked->status !== ClaimStatus::Investigating) {
+                throw InvalidTransitionException::forClaim($locked->id, $locked->status, ClaimStatus::Investigating);
             }
 
             return AgentRun::query()->create([
