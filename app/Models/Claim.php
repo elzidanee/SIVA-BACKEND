@@ -57,8 +57,8 @@ final class Claim extends Model
             }
         };
 
-        static::updating($guard);
-        static::deleting($guard);
+        self::updating($guard);
+        self::deleting($guard);
     }
 
     public function isLocked(): bool

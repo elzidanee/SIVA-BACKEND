@@ -129,6 +129,7 @@ Salin `.env.example` menjadi `.env` dan sesuaikan variabel berikut:
 | `SAMPLE_RATE` | `0.10` | Proporsi sampling wajib tinjau pada Lane A |
 | `SIM_DELAY_SECONDS` | `8` | Jeda simulasi balasan `HospitalSimulator` |
 | `SEED` | `1234` | Seed deterministik data sintetis |
+| `AUTH_TOKEN_TTL_MINUTES` | `480` | Masa berlaku token Sanctum (8 jam) |
 | `DEMO_PASSWORD` | — | Password untuk akun demo seeder |
 | `ALLOW_DEMO_RESET` | `false` | Set `true` hanya untuk lingkungan demo |
 
@@ -161,6 +162,9 @@ php artisan schedule:work
 ### Perintah Verifikasi & Utilitas
 
 ```bash
+# Uji berjalan di PostgreSQL (trigger insert-only dan kolom jsonb), pada database terpisah.
+# Buat sekali: psql -U postgres -c "CREATE DATABASE siva_backend_test"
+
 # Jalankan seluruh test suite
 php artisan test
 

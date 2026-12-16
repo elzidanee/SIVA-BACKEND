@@ -14,8 +14,8 @@ final class SigningKeygenTest extends TestCase
         $this->assertSame(0, Artisan::call('siva:keygen', ['--show' => true]));
         $output = Artisan::output();
 
-        preg_match('/^SIGNING_PRIVATE_KEY=(\S+)$/m', $output, $private);
-        preg_match('/^SIGNING_PUBLIC_KEY=(\S+)$/m', $output, $public);
+        preg_match('/^SIGNING_PRIVATE_KEY=(\S+)/m', $output, $private);
+        preg_match('/^SIGNING_PUBLIC_KEY=(\S+)/m', $output, $public);
 
         $secretKey = base64_decode($private[1], true);
         $publicKey = base64_decode($public[1], true);
