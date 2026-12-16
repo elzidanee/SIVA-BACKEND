@@ -117,8 +117,16 @@ Antarmuka `Tool` ditambah `outputSchema()` agar keluaran tool divalidasi (Bagian
 ### D-031 Rate limit rute sensitif
 `POST /proposals/{id}/approve` memakai limiter `sensitive` (30/menit per pengguna), selain limiter umum `api`.
 
+## M2 Perluasan (17 Desember 2026)
+
+### D-032 Loop agen buatan sendiri, bukan Laravel AI SDK (PRD 19.3 butir 1)
+Diputuskan pemilik proyek pada 17 Des 2026. Loop tool-calling di Laravel AI SDK dijalankan oleh model di dalam SDK, sedangkan PRD mewajibkan kode yang memvalidasi, mencatat (`agent_steps`), membatasi langkah, berhenti pada tool R2, jeda/lanjut lewat job, fallback ke `RulePlanner`, dan replay dari `llm_cache`. Karena itu LLM hanya dipanggil lewat `GeminiClient` (HTTP client Laravel ke endpoint `generateContent`) di balik `LlmClient`, tanpa dependensi baru.
+
+### D-033 Model Gemini
+`GEMINI_MODEL=gemini-3.5-flash-lite` (stabil, tanpa alias `-latest`/`-preview`). Diuji 16 Des 2026: JSON valid dalam ±7 detik, sedangkan `gemini-3.6-flash` melewati batas 20 detik saat server padat. Dapat diganti lewat `.env`.
+
 ## Keputusan terbuka (PRD 19.3)
-1. Laravel AI SDK atau loop sendiri: belum diputuskan (target 17 Des).
+1. Laravel AI SDK atau loop sendiri: **loop sendiri** (D-032).
 2. Dua koneksi database (P1): belum.
 3. Nilai akhir ambang: memakai default Bagian 7.
 4. Daftar akhir 30 diagnosis dan parameter aturan: belum.
