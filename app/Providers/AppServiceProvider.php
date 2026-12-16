@@ -6,6 +6,8 @@ namespace App\Providers;
 
 use App\Agent\Llm\FakeClient;
 use App\Agent\Llm\LlmClient;
+use App\Agent\Planner\Planner;
+use App\Agent\Planner\RulePlanner;
 use App\Enums\Ability;
 use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -23,6 +25,8 @@ final class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->bind(Planner::class, RulePlanner::class);
+
         $this->app->singleton(LlmClient::class, function (): LlmClient {
             $mode = (string) config('siva.llm.mode');
 
@@ -59,6 +63,9 @@ final class AppServiceProvider extends ServiceProvider
         RateLimiter::for('login', fn (Request $request): Limit => Limit::perMinute(
             (int) config('siva.auth.login_attempts_per_minute'),
         )->by((string) $request->ip()));
+
+        RateLimiter::for('sensitive', fn (Request $request): Limit => Limit::perMinute(30)
+            ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));
 
         RateLimiter::for('api', fn (Request $request): Limit => Limit::perMinute(120)
             ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));

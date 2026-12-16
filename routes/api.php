@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\V1\AuditController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\ClaimController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\ProposalController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class)->name('health');
@@ -15,4 +18,15 @@ Route::post('/auth/login', [AuthController::class, 'login'])
 Route::middleware(['auth:sanctum', 'throttle:api'])->group(function (): void {
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     Route::get('/me', [AuthController::class, 'me'])->name('me');
+
+    Route::get('/claims', [ClaimController::class, 'index'])->name('claims.index');
+    Route::get('/claims/{claim}', [ClaimController::class, 'show'])->whereNumber('claim')->name('claims.show');
+    Route::get('/claims/{claim}/findings', [ClaimController::class, 'findings'])->whereNumber('claim')->name('claims.findings');
+
+    Route::post('/proposals/{proposal}/approve', [ProposalController::class, 'approve'])
+        ->whereNumber('proposal')
+        ->middleware('throttle:sensitive')
+        ->name('proposals.approve');
+
+    Route::get('/audit/verify', [AuditController::class, 'verify'])->name('audit.verify');
 });
