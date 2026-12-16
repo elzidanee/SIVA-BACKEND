@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\AuditController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BatchController;
 use App\Http\Controllers\Api\V1\ClaimController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\HealthController;
@@ -32,6 +33,11 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function (): void {
         ->name('claims.runs.store');
 
     Route::get('/runs/{run}', [RunController::class, 'show'])->whereNumber('run')->name('runs.show');
+
+    Route::get('/batch/lane-a', [BatchController::class, 'laneA'])->name('batch.lane-a');
+    Route::post('/batch/lane-a/proposals', [BatchController::class, 'propose'])
+        ->middleware('throttle:sensitive')
+        ->name('batch.lane-a.proposals');
 
     Route::get('/dashboard/summary', [DashboardController::class, 'summary'])->name('dashboard.summary');
 

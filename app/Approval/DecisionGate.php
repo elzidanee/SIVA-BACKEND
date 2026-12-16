@@ -34,6 +34,7 @@ final class DecisionGate
     public function __construct(
         private readonly ApprovalRecorder $approvals,
         private readonly AuditLog $auditLog,
+        private readonly DualApprovalPolicy $dualApproval,
     ) {}
 
     public function execute(Proposal $proposal): ApprovalResult
@@ -78,8 +79,8 @@ final class DecisionGate
             return $this->executeClarification($proposal, $approvals->last());
         }
 
-        if ($proposal->kind !== ProposalKind::Decision) {
-            throw new LogicException("Eksekusi proposal jenis {$proposal->kind->value} belum tersedia.");
+        if ($proposal->kind === ProposalKind::BatchRelease) {
+            return $this->executeBatchRelease($proposal, $approvals->last());
         }
 
         $finalApproval = $approvals->last();
@@ -90,6 +91,10 @@ final class DecisionGate
 
         if ($claim->isLocked()) {
             throw ClaimLockedException::forClaim($claim->id);
+        }
+
+        if ($this->dualApproval->applies($proposal, $claim, $action->value) && ! $this->dualApproval->isSatisfied($proposal)) {
+            throw new LogicException("Proposal #{$proposal->id} masih menunggu persetujuan kedua.");
         }
 
         $now = CarbonImmutable::now('UTC');
@@ -152,5 +157,56 @@ final class DecisionGate
         }
 
         return new ApprovalResult($proposal, null, Claim::query()->findOrFail($proposal->claim_id));
+    }
+
+    /**
+     * Releases every claim of a lane A batch: one decision per claim, each checked on its own
+     * (PRD 11.3 step 7). The whole batch runs in the caller's transaction.
+     */
+    private function executeBatchRelease(Proposal $proposal, Approval $approval): ApprovalResult
+    {
+        /** @var list<array{claim_id: int, claim_version: int, evidence_hash: string}> $items */
+        $items = $proposal->payload['items'];
+        $claims = Claim::query()->whereIn('id', array_column($items, 'claim_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $now = CarbonImmutable::now('UTC');
+        $decisions = [];
+
+        foreach ($items as $item) {
+            /** @var Claim $claim */
+            $claim = $claims->get($item['claim_id']);
+
+            if ($claim->isLocked()) {
+                throw ClaimLockedException::forClaim($claim->id);
+            }
+
+            $decision = Decision::query()->create([
+                'claim_id' => $claim->id,
+                'claim_version' => (int) $item['claim_version'],
+                'proposal_id' => $proposal->id,
+                'action' => DecisionAction::Release,
+                'reason_code' => null,
+                'reason_text' => null,
+                'decided_at' => $now,
+            ]);
+
+            $claim->transitionTo(ClaimStatus::Released);
+            $claim->locked_at = $now;
+            $claim->save();
+
+            $this->auditLog->append('decision.executed', 'user', $approval->approver_id, 'claim', $claim->id, [
+                'decision_id' => $decision->id,
+                'proposal_id' => $proposal->id,
+                'action' => DecisionAction::Release->value,
+                'claim_version' => $decision->claim_version,
+                'suggested_action' => DecisionAction::Release->value,
+            ]);
+
+            $decisions[] = $decision;
+        }
+
+        $proposal->status = ProposalStatus::Executed;
+        $proposal->save();
+
+        return new ApprovalResult($proposal, null, null, batchDecisions: $decisions);
     }
 }
