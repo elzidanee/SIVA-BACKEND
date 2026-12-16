@@ -55,8 +55,9 @@ Ditunda dari M0; sejak M1 `LoginService` mencatat `auth.login` lewat `AuditLog`.
 
 ## Celah PRD (dijawab 16 Desember 2026)
 
-### D-016 Keputusan individual klaim lane A `cleared`: MENUNGGU
-Bagian 13 mengizinkan `cleared → released|held` lewat keputusan individual, tetapi tidak ada endpoint atau tool yang membuat proposal keputusan untuk klaim `cleared` selain batch. Jawaban diserahkan ke anggota tim lain; belum diimplementasikan sampai ada keputusan.
+### D-016 Keputusan individual klaim lane A `cleared`: lewat run agen
+Bagian 13 mengizinkan `cleared → released|held` lewat keputusan individual, tetapi tidak ada endpoint atau tool yang membuat proposal keputusan untuk klaim `cleared` selain batch.
+Diputuskan tim pada 17 Des 2026: klaim `cleared` yang perlu ditinjau satu per satu (terutama klaim sampled seperti CL-0071) dikirim ke agen lewat `POST /claims/{id}/runs`. Klaim dibuka ulang ke `investigating`, agen menyusun memo dan proposal keputusan, lalu verifikator memutuskan lewat `POST /proposals/{id}/approve`. Transisi langsung `cleared → released|held` hanya dipakai batch lane A. Tidak ada endpoint proposal manual; dapat ditambahkan nanti bila demo butuh jalur cepat.
 
 ### D-017 R11 menghitung sendiri kondisi R03
 R11 melewati pasangan klaim yang memenuhi kondisi R03 (anggota, faskes, dan diagnosis sama, jeda 0–24 jam) dengan memeriksa kondisi itu sendiri, bukan membaca temuan R03. Dengan begitu setiap aturan tetap murni dan tidak bergantung pada urutan eksekusi (Bagian 9.1).
