@@ -19,6 +19,8 @@ return [
     ],
 
     'agent' => [
+        // 'llm' (LlmPlanner with RulePlanner fallback) or 'rule' (RulePlanner only).
+        'planner' => env('AGENT_PLANNER', 'llm'),
         'max_steps' => (int) env('MAX_AGENT_STEPS', 12),
         'max_clarification_cycles' => (int) env('MAX_CLARIFICATION_CYCLES', 2),
     ],

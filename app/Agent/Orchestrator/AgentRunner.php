@@ -16,7 +16,6 @@ use App\Enums\DecisionAction;
 use App\Enums\RunStatus;
 use App\Enums\StepType;
 use App\Models\AgentRun;
-use App\Models\AgentStep;
 use App\Models\Claim;
 use App\Models\Finding;
 use App\Models\Memo;
@@ -39,6 +38,7 @@ final class AgentRunner
         private readonly ProposalService $proposals,
         private readonly ClaimAssessor $assessor,
         private readonly TemplateMemoWriter $memoWriter,
+        private readonly StepLogger $steps,
     ) {}
 
     public function run(AgentRun $run): AgentRun
@@ -240,18 +240,7 @@ final class AgentRunner
      */
     private function logStep(AgentRun $run, StepType $type, ?string $toolName, array $input, array $output, string $status, int $latencyMs): void
     {
-        $nextSeq = (int) AgentStep::query()->where('run_id', $run->id)->max('seq') + 1;
-
-        AgentStep::query()->create([
-            'run_id' => $run->id,
-            'seq' => $nextSeq,
-            'type' => $type,
-            'tool_name' => $toolName,
-            'input' => $input,
-            'output' => $output,
-            'status' => $status,
-            'latency_ms' => $latencyMs,
-        ]);
+        $this->steps->log($run, $type, $toolName, $input, $output, $status, $latencyMs);
     }
 
     private function elapsedMs(int|float $startedAt): int

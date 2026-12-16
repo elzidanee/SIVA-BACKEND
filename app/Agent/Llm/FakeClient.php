@@ -16,6 +16,9 @@ final class FakeClient implements LlmClient
     /** @var list<string|Throwable> */
     private array $queue = [];
 
+    /** @var array<string, list<string|Throwable>> responses reserved for one `purpose` option */
+    private array $queuesByPurpose = [];
+
     /** @var list<array{messages: list<array{role: string, content: string}>, options: array<string, mixed>}> */
     private array $calls = [];
 
@@ -35,11 +38,31 @@ final class FakeClient implements LlmClient
         return $this;
     }
 
+    /**
+     * Queues responses for calls whose `purpose` option matches (plan, draft_review_memo,
+     * extract_from_document, clarification_message); they are served before the shared queue.
+     *
+     * @param  string|array<mixed>|Throwable  ...$responses
+     */
+    public function pushFor(string $purpose, string|array|Throwable ...$responses): self
+    {
+        foreach ($responses as $response) {
+            $this->queuesByPurpose[$purpose][] = is_array($response)
+                ? json_encode($response, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                : $response;
+        }
+
+        return $this;
+    }
+
     public function generate(array $messages, array $options = []): LlmResponse
     {
         $this->calls[] = ['messages' => $messages, 'options' => $options];
 
-        $next = array_shift($this->queue);
+        $purpose = (string) ($options['purpose'] ?? '');
+        $next = ($this->queuesByPurpose[$purpose] ?? []) !== []
+            ? array_shift($this->queuesByPurpose[$purpose])
+            : array_shift($this->queue);
 
         if ($next === null) {
             throw new RuntimeException('FakeClient: tidak ada respons tersisa di antrean.');
@@ -62,6 +85,6 @@ final class FakeClient implements LlmClient
 
     public function remaining(): int
     {
-        return count($this->queue);
+        return count($this->queue) + array_sum(array_map('count', $this->queuesByPurpose));
     }
 }

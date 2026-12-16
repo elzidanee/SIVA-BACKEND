@@ -6,6 +6,7 @@ namespace App\Approval;
 
 use App\Domain\Claims\ClaimAssessor;
 use App\Domain\Claims\EvidenceHasher;
+use App\Domain\Claims\LaneABatch;
 use App\Enums\ClarificationStatus;
 use App\Enums\DecisionAction;
 use App\Enums\DocType;
@@ -22,6 +23,7 @@ use App\Support\Exceptions\ClaimLockedException;
 use App\Support\Exceptions\ProposalExpiredException;
 use App\Support\Exceptions\ProposalNotOpenException;
 use App\Support\Exceptions\StaleProposalException;
+use App\Support\IsoTime;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -38,6 +40,8 @@ final class ProposalService
         private readonly ApprovalRecorder $approvals,
         private readonly DecisionGate $gate,
         private readonly AuditLog $auditLog,
+        private readonly DualApprovalPolicy $dualApproval,
+        private readonly LaneABatch $laneABatch,
     ) {}
 
     /**
@@ -158,8 +162,9 @@ final class ProposalService
     public function approve(Proposal $proposal, User $approver, string $action, ?ReasonCode $reasonCode, ?string $reasonText): ApprovalResult
     {
         $failure = null;
+        $pending = null;
 
-        $proposal = DB::transaction(function () use ($proposal, $approver, $action, $reasonCode, $reasonText, &$failure): Proposal {
+        $proposal = DB::transaction(function () use ($proposal, $approver, $action, $reasonCode, $reasonText, &$failure, &$pending): Proposal {
             /** @var Proposal $locked */
             $locked = Proposal::query()->whereKey($proposal->id)->lockForUpdate()->firstOrFail();
 
@@ -174,21 +179,38 @@ final class ProposalService
                 return $locked;
             }
 
-            /** @var Claim $claim */
-            $claim = Claim::query()->whereKey($locked->claim_id)->lockForUpdate()->firstOrFail();
+            $claim = null;
 
-            if ($claim->isLocked()) {
-                throw ClaimLockedException::forClaim($claim->id);
-            }
+            if ($locked->kind === ProposalKind::BatchRelease) {
+                if (! $this->batchStillMatches($locked)) {
+                    $locked->update(['status' => ProposalStatus::Superseded]);
+                    $failure = new StaleProposalException("Ada klaim dalam batch #{$locked->id} yang sudah berubah sejak proposal dibuat.");
 
-            if (! $this->matchesCurrentEvidence($locked, $claim)) {
-                $locked->update(['status' => ProposalStatus::Superseded]);
-                $failure = new StaleProposalException("Klaim #{$claim->id} sudah berubah sejak proposal #{$locked->id} dibuat.");
+                    return $locked;
+                }
+            } else {
+                /** @var Claim $claim */
+                $claim = Claim::query()->whereKey($locked->claim_id)->lockForUpdate()->firstOrFail();
 
-                return $locked;
+                if ($claim->isLocked()) {
+                    throw ClaimLockedException::forClaim($claim->id);
+                }
+
+                if (! $this->matchesCurrentEvidence($locked->payload, $claim)) {
+                    $locked->update(['status' => ProposalStatus::Superseded]);
+                    $failure = new StaleProposalException("Klaim #{$claim->id} sudah berubah sejak proposal #{$locked->id} dibuat.");
+
+                    return $locked;
+                }
             }
 
             $this->validateAction($locked, $action, $reasonCode, $reasonText);
+
+            $needsDualApproval = $claim !== null && $this->dualApproval->applies($locked, $claim, $action);
+
+            if ($needsDualApproval) {
+                $this->dualApproval->assertCanApprove($locked, $approver);
+            }
 
             $approval = $this->approvals->record($locked, $approver, $action, $reasonCode, $reasonText);
 
@@ -199,6 +221,16 @@ final class ProposalService
                 'approval_hash' => $approval->approval_hash,
             ]);
 
+            if ($needsDualApproval && ! $this->dualApproval->isSatisfied($locked)) {
+                $pending = new ApprovalResult(
+                    $locked,
+                    null,
+                    $claim,
+                    approvals: $this->dualApproval->releaseApprovalCount($locked),
+                    requiredApprovals: DualApprovalPolicy::REQUIRED_APPROVALS,
+                );
+            }
+
             return $locked;
         });
 
@@ -206,13 +238,107 @@ final class ProposalService
             throw $failure;
         }
 
-        return $this->gate->execute($proposal);
+        return $pending ?? $this->gate->execute($proposal);
     }
 
-    private function matchesCurrentEvidence(Proposal $proposal, Claim $claim): bool
+    /**
+     * Proposes releasing every eligible lane A claim in one batch (PRD 11.2). An open batch proposal
+     * is superseded; claims that are not eligible are refused with 422.
+     *
+     * @param  list<int>|null  $claimIds  null for every eligible claim
+     */
+    public function proposeBatchRelease(?array $claimIds, User $creator): Proposal
     {
-        return (int) ($proposal->payload['claim_version'] ?? 0) === $claim->version
-            && hash_equals((string) ($proposal->payload['evidence_hash'] ?? ''), $this->evidenceHasher->hash($claim));
+        return DB::transaction(function () use ($claimIds, $creator): Proposal {
+            $eligible = $this->laneABatch->eligible()->lockForUpdate()
+                ->when($claimIds !== null, fn ($query) => $query->whereIn('id', $claimIds))
+                ->get();
+
+            $notEligible = $claimIds === null ? [] : array_values(array_diff($claimIds, $eligible->modelKeys()));
+
+            if ($notEligible !== [] || $eligible->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'claim_ids' => [$notEligible === []
+                        ? 'Tidak ada klaim lane A yang memenuhi syarat batch.'
+                        : 'Klaim berikut tidak memenuhi syarat batch (lane A, cleared, tidak sampled): '.implode(', ', $notEligible).'.'],
+                ]);
+            }
+
+            Proposal::query()
+                ->where('kind', ProposalKind::BatchRelease)
+                ->where('status', ProposalStatus::Proposed)
+                ->update(['status' => ProposalStatus::Superseded, 'updated_at' => now()]);
+
+            $now = CarbonImmutable::now('UTC');
+            $payload = [
+                'items' => $eligible->map(fn (Claim $claim): array => [
+                    'claim_id' => $claim->id,
+                    'claim_version' => $claim->version,
+                    'evidence_hash' => $this->evidenceHasher->hash($claim),
+                ])->values()->all(),
+                'created_at' => IsoTime::format($now),
+            ];
+
+            $proposal = Proposal::query()->create([
+                'claim_id' => null,
+                'kind' => ProposalKind::BatchRelease,
+                'claim_version' => null,
+                'payload' => $payload,
+                'payload_hash' => CanonicalJson::hash($payload),
+                'suggested_action' => DecisionAction::Release,
+                'status' => ProposalStatus::Proposed,
+                'expires_at' => $now->addMinutes((int) config('siva.proposal_ttl_minutes')),
+                'created_by_type' => 'user',
+                'created_by_id' => $creator->id,
+            ]);
+
+            $this->auditLog->append('proposal.created', 'user', $creator->id, 'proposal', $proposal->id, [
+                'kind' => ProposalKind::BatchRelease->value,
+                'claim_count' => $eligible->count(),
+                'payload_hash' => $proposal->payload_hash,
+            ]);
+
+            return $proposal;
+        });
+    }
+
+    /**
+     * Locks the claims of a batch proposal and checks that none changed or was decided since.
+     *
+     * @throws ClaimLockedException when a claim was decided in the meantime
+     */
+    private function batchStillMatches(Proposal $proposal): bool
+    {
+        /** @var list<array{claim_id: int, claim_version: int, evidence_hash: string}> $items */
+        $items = $proposal->payload['items'] ?? [];
+        $claims = Claim::query()->whereIn('id', array_column($items, 'claim_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
+        foreach ($items as $item) {
+            $claim = $claims->get($item['claim_id']);
+
+            if ($claim === null) {
+                return false;
+            }
+
+            if ($claim->isLocked()) {
+                throw ClaimLockedException::forClaim($claim->id);
+            }
+
+            if (! $this->matchesCurrentEvidence($item, $claim)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload  a decision payload or one batch item
+     */
+    private function matchesCurrentEvidence(array $payload, Claim $claim): bool
+    {
+        return (int) ($payload['claim_version'] ?? 0) === $claim->version
+            && hash_equals((string) ($payload['evidence_hash'] ?? ''), $this->evidenceHasher->hash($claim));
     }
 
     /**

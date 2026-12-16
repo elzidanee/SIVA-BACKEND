@@ -9,6 +9,7 @@ use App\Enums\Ability;
 use App\Enums\ReasonCode;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ApproveProposalRequest;
+use App\Models\Decision;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Support\IsoTime;
@@ -18,7 +19,8 @@ use Illuminate\Support\Facades\Gate;
 final class ProposalController extends Controller
 {
     /**
-     * Sign an approval and execute the proposal through the DecisionGate.
+     * Sign an approval and execute the proposal through the DecisionGate. A large release that still
+     * needs its second approval answers 202 pending_second_approval.
      */
     public function approve(ApproveProposalRequest $request, Proposal $proposal, ProposalService $proposals): JsonResponse
     {
@@ -31,6 +33,14 @@ final class ProposalController extends Controller
 
         $result = $proposals->approve($proposal, $user, $request->string('action')->toString(), $reasonCode, $reasonText);
 
+        if ($result->isPendingSecondApproval()) {
+            return new JsonResponse([
+                'status' => 'pending_second_approval',
+                'approvals' => $result->approvals,
+                'required' => $result->requiredApprovals,
+            ], 202);
+        }
+
         return new JsonResponse([
             'proposal' => ['id' => $result->proposal->id, 'status' => $result->proposal->status->value],
             'decision' => $result->decision === null ? null : [
@@ -39,6 +49,7 @@ final class ProposalController extends Controller
                 'claim_version' => $result->decision->claim_version,
                 'decided_at' => IsoTime::format($result->decision->decided_at),
             ],
+            'released_claim_ids' => array_map(fn (Decision $decision): int => $decision->claim_id, $result->batchDecisions),
             'claim' => $result->claim === null ? null : [
                 'id' => $result->claim->id,
                 'status' => $result->claim->status->value,
