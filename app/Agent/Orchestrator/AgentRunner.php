@@ -1,0 +1,201 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Agent\Orchestrator;
+
+use App\Agent\Memo\TemplateMemoWriter;
+use App\Agent\Planner\Planner;
+use App\Agent\Tools\ToolContext;
+use App\Agent\Tools\ToolRegistry;
+use App\Agent\Validators\ToolInputValidator;
+use App\Approval\ProposalService;
+use App\Domain\Claims\ClaimAssessor;
+use App\Enums\ClaimStatus;
+use App\Enums\DecisionAction;
+use App\Enums\RunStatus;
+use App\Enums\StepType;
+use App\Models\AgentRun;
+use App\Models\AgentStep;
+use App\Models\Claim;
+use App\Models\Finding;
+use App\Models\Memo;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+use Throwable;
+
+/**
+ * The agent loop (PRD 10.5): plan, validate, execute, log, repeat within the step budget.
+ * Stops after propose_decision; on budget exhaustion it proposes `hold` with a template memo.
+ */
+final class AgentRunner
+{
+    public function __construct(
+        private readonly Planner $planner,
+        private readonly ToolRegistry $tools,
+        private readonly ToolInputValidator $validator,
+        private readonly ProposalService $proposals,
+        private readonly ClaimAssessor $assessor,
+        private readonly TemplateMemoWriter $memoWriter,
+    ) {}
+
+    public function run(AgentRun $run): AgentRun
+    {
+        $run->forceFill([
+            'status' => RunStatus::Running,
+            'started_at' => $run->started_at ?? CarbonImmutable::now('UTC'),
+        ])->save();
+
+        $this->logStep($run, StepType::Plan, null, [
+            'planner' => $this->planner->name(),
+            'max_steps' => $run->max_steps,
+            'tools' => array_keys($this->tools->all()),
+        ], [], 'ok', 0);
+
+        while ($run->step_count < $run->max_steps) {
+            $state = RunState::load($run);
+            $step = $this->planner->next($state);
+
+            try {
+                $result = $this->executeTool($run, $state->claim, $step->tool, $step->args, $step->reason);
+            } catch (Throwable $exception) {
+                return $this->fail($run, $exception);
+            }
+
+            if ($step->tool === 'propose_decision') {
+                return $this->complete($run, $state->claim->id, RunStatus::Completed, ['proposal_id' => $result['proposal_id']]);
+            }
+        }
+
+        return $this->exhaustBudget($run);
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array<string, mixed>
+     */
+    private function executeTool(AgentRun $run, Claim $claim, string $toolName, array $args, string $reason): array
+    {
+        if (! $this->tools->has($toolName)) {
+            $this->logStep($run, StepType::ToolCall, $toolName, $args, ['reason' => $reason], 'rejected', 0);
+
+            throw new InvalidArgumentException("Tool '{$toolName}' tidak ada di allowlist.");
+        }
+
+        $tool = $this->tools->get($toolName);
+        $inputErrors = $this->validator->validate($args, $tool->inputSchema());
+
+        if ($inputErrors !== []) {
+            $this->logStep($run, StepType::ToolCall, $toolName, $args, ['reason' => $reason, 'errors' => $inputErrors], 'rejected', 0);
+
+            throw new InvalidArgumentException('Argumen tool tidak valid: '.implode('; ', $inputErrors));
+        }
+
+        $this->logStep($run, StepType::ToolCall, $toolName, $args, ['reason' => $reason, 'risk' => $tool->risk()], 'ok', 0);
+        $run->increment('step_count');
+
+        $startedAt = hrtime(true);
+
+        try {
+            $output = $tool->execute($args, new ToolContext($run, $claim));
+        } catch (Throwable $exception) {
+            $this->logStep($run, StepType::ToolResult, $toolName, ['claim_version' => $claim->version], ['error' => $exception->getMessage()], 'error', $this->elapsedMs($startedAt));
+
+            throw $exception;
+        }
+
+        $latency = $this->elapsedMs($startedAt);
+        $outputErrors = $this->validator->validate($output, $tool->outputSchema());
+
+        if ($outputErrors !== []) {
+            $this->logStep($run, StepType::ToolResult, $toolName, ['claim_version' => $claim->version], ['errors' => $outputErrors], 'error', $latency);
+
+            throw new InvalidArgumentException('Keluaran tool tidak valid: '.implode('; ', $outputErrors));
+        }
+
+        $this->logStep($run, StepType::ToolResult, $toolName, ['claim_version' => $claim->version], $output, 'ok', $latency);
+
+        return $output;
+    }
+
+    private function exhaustBudget(AgentRun $run): AgentRun
+    {
+        try {
+            $claim = Claim::query()->findOrFail($run->claim_id);
+            $assessment = $this->assessor->recalculate($claim);
+            $claim->refresh();
+            $findings = Finding::query()->whereKey($assessment->findingIds)->orderBy('rule_code')->orderBy('id')->get();
+
+            $memo = Memo::query()->create([
+                'claim_id' => $claim->id,
+                'run_id' => $run->id,
+                'claim_version' => $claim->version,
+                'body_md' => $this->memoWriter->write($claim, $findings, DecisionAction::Hold),
+                'validated' => true,
+            ]);
+
+            $proposal = $this->proposals->proposeDecision($claim, $memo->id, 'agent', $run->id, DecisionAction::Hold);
+            $this->logStep($run, StepType::Note, null, [], ['reason' => 'budget_exhausted', 'proposal_id' => $proposal->id], 'ok', 0);
+        } catch (Throwable $exception) {
+            return $this->fail($run, $exception);
+        }
+
+        return $this->complete($run, $claim->id, RunStatus::BudgetExhausted, ['proposal_id' => $proposal->id]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $note
+     */
+    private function complete(AgentRun $run, int $claimId, RunStatus $status, array $note): AgentRun
+    {
+        DB::transaction(function () use ($run, $claimId, $status): void {
+            /** @var Claim $claim */
+            $claim = Claim::query()->whereKey($claimId)->lockForUpdate()->firstOrFail();
+            $claim->transitionTo(ClaimStatus::ReadyForReview);
+            $claim->save();
+
+            $run->forceFill(['status' => $status, 'ended_at' => CarbonImmutable::now('UTC')])->save();
+        });
+
+        $this->logStep($run, StepType::Note, null, [], ['status' => $status->value, ...$note], 'ok', 0);
+
+        return $run;
+    }
+
+    private function fail(AgentRun $run, Throwable $exception): AgentRun
+    {
+        $run->forceFill([
+            'status' => RunStatus::Failed,
+            'error' => mb_substr($exception->getMessage(), 0, 2000),
+            'ended_at' => CarbonImmutable::now('UTC'),
+        ])->save();
+
+        return $run;
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @param  array<string, mixed>  $output
+     */
+    private function logStep(AgentRun $run, StepType $type, ?string $toolName, array $input, array $output, string $status, int $latencyMs): void
+    {
+        $nextSeq = (int) AgentStep::query()->where('run_id', $run->id)->max('seq') + 1;
+
+        AgentStep::query()->create([
+            'run_id' => $run->id,
+            'seq' => $nextSeq,
+            'type' => $type,
+            'tool_name' => $toolName,
+            'input' => $input,
+            'output' => $output,
+            'status' => $status,
+            'latency_ms' => $latencyMs,
+        ]);
+    }
+
+    private function elapsedMs(int|float $startedAt): int
+    {
+        return (int) round((hrtime(true) - $startedAt) / 1_000_000);
+    }
+}

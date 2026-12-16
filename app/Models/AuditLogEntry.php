@@ -21,6 +21,11 @@ final class AuditLogEntry extends Model
 
     protected $table = 'audit_log';
 
+    /**
+     * Microsecond precision: `created_at` is part of the hashed content (PRD 11.5).
+     */
+    protected $dateFormat = 'Y-m-d H:i:s.uP';
+
     protected function casts(): array
     {
         return [

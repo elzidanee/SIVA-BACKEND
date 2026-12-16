@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Auth;
 
+use App\Approval\AuditLog;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -13,6 +14,8 @@ use Illuminate\Validation\ValidationException;
  */
 final class LoginService
 {
+    public function __construct(private readonly AuditLog $auditLog) {}
+
     /**
      * @return array{token: string, user: User}
      *
@@ -33,6 +36,10 @@ final class LoginService
             ['*'],
             now()->addMinutes((int) config('siva.auth.token_ttl_minutes')),
         );
+
+        $this->auditLog->append('auth.login', 'user', $user->id, 'user', $user->id, [
+            'role' => $user->role->value,
+        ]);
 
         return ['token' => $token->plainTextToken, 'user' => $user];
     }

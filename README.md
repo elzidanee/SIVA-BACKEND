@@ -80,6 +80,7 @@ Next.js (BFF) ──HTTPS + Bearer Token──▶ Laravel 13 API (/api/v1)
 | **AI / LLM** | Gemini API (`LlmClient`) | Live / Replay / Fake | Structured JSON output + `llm_cache` replay fallback |
 | **Code Quality** | Laravel Pint | `1.33.0` | Opinionated PHP code formatter |
 | **Testing** | PHPUnit | `12.5.48` | Unit, Feature, dan Agent architecture tests |
+| **API Docs** | Scramble | `0.13.55` | OpenAPI otomatis di `/docs/api` (hanya lokal) |
 
 ---
 
@@ -129,6 +130,7 @@ Salin `.env.example` menjadi `.env` dan sesuaikan variabel berikut:
 | `SAMPLE_RATE` | `0.10` | Proporsi sampling wajib tinjau pada Lane A |
 | `SIM_DELAY_SECONDS` | `8` | Jeda simulasi balasan `HospitalSimulator` |
 | `SEED` | `1234` | Seed deterministik data sintetis |
+| `AUTH_TOKEN_TTL_MINUTES` | `480` | Masa berlaku token Sanctum (8 jam) |
 | `DEMO_PASSWORD` | — | Password untuk akun demo seeder |
 | `ALLOW_DEMO_RESET` | `false` | Set `true` hanya untuk lingkungan demo |
 
@@ -158,9 +160,21 @@ php artisan queue:work --tries=3
 php artisan schedule:work
 ```
 
+### Dokumentasi API (OpenAPI)
+
+Dokumentasi interaktif dibuat otomatis oleh [Scramble](https://scramble.dedoc.co/) dari FormRequest, API Resource, dan controller. Hanya terbuka saat `APP_ENV=local`:
+
+- UI: `http://localhost:8000/docs/api`
+- Spesifikasi OpenAPI (JSON): `http://localhost:8000/docs/api.json`
+
+Untuk mencoba endpoint terautentikasi, login dulu lewat `POST /auth/login`, lalu isi token di kolom *Bearer* pada UI.
+
 ### Perintah Verifikasi & Utilitas
 
 ```bash
+# Uji berjalan di PostgreSQL (trigger insert-only dan kolom jsonb), pada database terpisah.
+# Buat sekali: psql -U postgres -c "CREATE DATABASE siva_backend_test"
+
 # Jalankan seluruh test suite
 php artisan test
 
@@ -241,6 +255,7 @@ Proyek ini dilisensikan di bawah **MIT License**.
 | `laravel/tinker` | `3.2.0` | MIT | REPL interaktif Artisan |
 | `fakerphp/faker` | `1.24.1` | MIT | Generator data sintetis deterministik |
 | `laravel/boost` *(dev)* | `2.11.1` | MIT | Panduan & MCP tools pengembangan Laravel |
+| `dedoc/scramble` *(dev)* | `0.13.55` | MIT | Dokumentasi OpenAPI otomatis (`/docs/api`) |
 | `laravel/pail` *(dev)* | `1.3.0` | MIT | Pemantauan log aplikasi secara langsung |
 | `laravel/pao` *(dev)* | `1.1.6` | MIT | Output pengujian teroptimasi untuk agen |
 | `laravel/pint` *(dev)* | `1.33.0` | MIT | Code formatter PHP |

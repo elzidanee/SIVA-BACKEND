@@ -18,6 +18,10 @@ final class DatabaseSeeder extends Seeder
     {
         $this->call([
             DemoUserSeeder::class,
+            RulePackSeeder::class,
+            ReferenceSeeder::class,
+            ClaimSeeder::class,
+            TriageSeeder::class,
         ]);
     }
 }
