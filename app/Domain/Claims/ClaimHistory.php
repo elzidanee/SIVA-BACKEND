@@ -31,4 +31,43 @@ final class ClaimHistory
             ->orderBy('id')
             ->get();
     }
+
+    /**
+     * Other claims of the same member discharged between `maxDays` days before this admission and
+     * the admission day itself.
+     *
+     * @return Collection<int, Claim>
+     */
+    public function dischargedBefore(Claim $claim, int $maxDays): Collection
+    {
+        return Claim::query()
+            ->whereKeyNot($claim->id)
+            ->where('member_id', $claim->member_id)
+            ->whereBetween('discharge_date', [
+                $claim->admission_date->subDays($maxDays)->toDateString(),
+                $claim->admission_date->toDateString(),
+            ])
+            ->orderBy('discharge_date')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Total amounts and lengths of stay of other claims with the same diagnosis and room class.
+     *
+     * @return Collection<int, array{total_amount: string, los: int}>
+     */
+    public function peers(Claim $claim): Collection
+    {
+        return Claim::query()
+            ->whereKeyNot($claim->id)
+            ->where('dx_code', $claim->dx_code)
+            ->where('room_class', $claim->room_class)
+            ->orderBy('id')
+            ->get(['id', 'total_amount', 'admission_date', 'discharge_date'])
+            ->map(fn (Claim $peer): array => [
+                'total_amount' => $peer->total_amount,
+                'los' => LengthOfStay::days($peer),
+            ]);
+    }
 }

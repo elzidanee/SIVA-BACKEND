@@ -7,6 +7,7 @@ namespace App\Domain\Rules\Rules;
 use App\Domain\Rules\Contracts\Rule;
 use App\Domain\Rules\RuleContext;
 use App\Domain\Rules\RuleFinding;
+use App\Domain\Rules\SeverityBands;
 use App\Support\Money;
 
 /**
@@ -72,25 +73,11 @@ final class TariffAboveReferenceRule implements Rule
 
         return RuleFinding::make(
             'R04',
-            $this->severityFor($highestRatio, $bands),
+            SeverityBands::atMost($highestRatio, $bands, 5),
             "Harga satuan pada {$count} baris melebihi tarif referensi maksimum kelas {$claim->room_class}, dengan rasio tertinggi {$displayRatio}×. Perlu ditinjau.",
             $flaggedLineIds,
             $refs,
             $values,
         );
-    }
-
-    /**
-     * @param  list<array{0: string, 1: int}>  $bands
-     */
-    private function severityFor(string $ratio, array $bands): int
-    {
-        foreach ($bands as [$upperBound, $severity]) {
-            if (bccomp($ratio, (string) $upperBound, 4) <= 0) {
-                return (int) $severity;
-            }
-        }
-
-        return 5;
     }
 }
