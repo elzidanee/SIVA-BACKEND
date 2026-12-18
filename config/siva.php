@@ -23,6 +23,8 @@ return [
         'planner' => env('AGENT_PLANNER', 'llm'),
         'max_steps' => (int) env('MAX_AGENT_STEPS', 12),
         'max_clarification_cycles' => (int) env('MAX_CLARIFICATION_CYCLES', 2),
+        // Seconds of LLM time per agent loop; afterwards every step uses its deterministic fallback.
+        'llm_budget_seconds' => (int) env('LLM_RUN_BUDGET_SECONDS', 120),
     ],
 
     'signing' => [

@@ -132,7 +132,7 @@ R06, R07 dan R08 tidak membuat temuan untuk kode diagnosis/prosedur yang tidak a
 ### D-035 Desain suntikan anomali (PRD 16.2)
 - Tiga diagnosis terakhir dicadangkan untuk kelompok sejawat R05 (12 klaim per kelompok, kelas K2/K3/K1); klaim alami memakai 27 diagnosis lainnya.
 - Suntikan yang membutuhkan klaim lanjutan (R03, R11) atau rawat panjang (R06) memakai klaim terakhir tiap anggota, supaya tidak bertabrakan dengan klaim lain anggota itu.
-- Tiga anomali severity 2 (CL-0008 R04, CL-0062 R07, CL-0161 R11) tetap jatuh di lane A. Ini sesuai skor PRD dan menjadi angka `missed_in_lane_a` di evaluasi.
+- Tiga anomali severity 2 tetap jatuh di lane A (sejak D-044: CL-0122 R04, CL-0143 R07, CL-0211 R11). Ini sesuai skor PRD dan menjadi angka `missed_in_lane_a` di evaluasi.
 - `TriageSeeder` memaksa `sampled = true` untuk CL-0071 (fixture 16.3); klaim lain mengikuti rumus crc32.
 - CL-0017: resume dari simulator memakai tanggal keluar yang sama dengan klaim, sehingga setelah dokumen diterima R09 hilang tetapi R04 dan R06 tetap (skor turun dari 33 ke 27, usulan tetap `hold`).
 
@@ -169,6 +169,21 @@ Nilai precision, recall dan F1 disimpan sebagai string empat desimal (dibulatkan
 
 ### D-043 CA bundle PHP lokal
 PHP XAMPP tidak membawa CA bundle, sehingga panggilan HTTPS ke Gemini gagal (`cURL error 60`). Di mesin pengembang, `curl.cainfo` dan `openssl.cafile` di `php.ini` diarahkan ke `C:\xampp\php\extras\ssl\cacert.pem` (cadangan `php.ini.bak-siva-ca`). Ini pengaturan mesin, bukan bagian repositori.
+
+## M3 Penguatan (18 Desember 2026)
+
+### D-044 Generator acak seeder terpisah dari PHP global
+Faker menarik angka dari engine Mt19937 global PHP. Kode lain yang ikut menarik dari engine itu di tengah seeding (misalnya destructor yang dijalankan garbage collector) menggeser urutan, sehingga dua seed dengan `SEED` sama bisa berbeda; ini terlihat saat uji determinisme dijalankan setelah uji lain. `ReferenceSeeder` dan `ClaimSeeder` kini memakai `SeededRandom` (`Random\Randomizer` dengan engine `Mt19937` sendiri). Isi data sintetis berubah sekali karena itu; jumlah per lane, fixture, dan hasil evaluasi tetap sama.
+
+### D-045 `demo:reset` dan checksum seed
+- `demo:reset` (hanya bila `ALLOW_DEMO_RESET=true`) melakukan `TRUNCATE` pada `decisions` dan `audit_log`, lalu `migrate:fresh --seed`. Isi `llm_cache` disalin dulu dan dikembalikan, agar mode replay tetap bisa memutar ulang jawaban LLM yang terekam.
+- `SeedChecksum` meng-hash tabel referensi, klaim, baris, dokumen, temuan, dan `ground_truth`, tanpa `created_at`/`updated_at` dan tanpa `priority_score` (bergantung pada jam saat dihitung). Hash dicetak oleh `demo:reset`.
+- Uji determinisme menjalankan dua kali `demo:reset` di luar transaksi tes, karena sequence id PostgreSQL tidak ikut di-rollback.
+
+### D-046 Kegagalan LLM dan job agen
+- `LlmBudget` membatasi waktu LLM per putaran agen (`LLM_RUN_BUDGET_SECONDS`, bawaan 120) dan berfungsi sebagai pemutus: setelah satu panggilan gagal karena LLM tidak tersedia, atau anggaran habis, semua panggilan LLM berikutnya dalam putaran itu langsung memakai cadangan deterministik (RulePlanner, parser, templat).
+- Timeout job `RunAgent` dan `ResumeAgentRun` 300 detik; `DB_QUEUE_RETRY_AFTER` 360 agar job yang masih berjalan tidak diambil worker lain.
+- Bila job dicoba ulang dan run masih `running` (percobaan sebelumnya dihentikan karena timeout atau worker mati), run ditandai `failed` dengan pesan untuk menjalankan ulang lewat `POST /claims/{id}/runs`, sehingga klaim tidak terkunci oleh run yang macet.
 
 ## Keputusan terbuka (PRD 19.3)
 1. Laravel AI SDK atau loop sendiri: **loop sendiri** (D-032).

@@ -7,8 +7,8 @@ namespace App\Jobs;
 use App\Agent\Orchestrator\AgentRunner;
 use App\Approval\AuditLog;
 use App\Enums\RunStatus;
+use App\Jobs\Concerns\FailsAgentRun;
 use App\Models\AgentRun;
-use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -20,11 +20,11 @@ use Throwable;
  */
 final class ResumeAgentRun implements ShouldBeUnique, ShouldQueue
 {
-    use Queueable;
+    use FailsAgentRun, Queueable;
 
     public int $tries = 3;
 
-    public int $timeout = 120;
+    public int $timeout = 300;
 
     /**
      * @param  list<int>  $receivedDocumentIds
@@ -42,6 +42,12 @@ final class ResumeAgentRun implements ShouldBeUnique, ShouldQueue
     public function handle(AgentRunner $runner, AuditLog $auditLog): void
     {
         $run = AgentRun::query()->find($this->runId);
+
+        if ($run?->status === RunStatus::Running && $this->attempts() > 1) {
+            $this->markRunFailed($run->id, $this->interruptedMessage());
+
+            return;
+        }
 
         if ($run === null || ! in_array($run->status, [RunStatus::WaitingApproval, RunStatus::WaitingClarification], true)) {
             return;
@@ -65,22 +71,6 @@ final class ResumeAgentRun implements ShouldBeUnique, ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        $run = AgentRun::query()->find($this->runId);
-
-        if ($run === null) {
-            return;
-        }
-
-        $run->forceFill([
-            'status' => RunStatus::Failed,
-            'error' => mb_substr((string) $exception?->getMessage(), 0, 2000),
-            'ended_at' => CarbonImmutable::now('UTC'),
-        ])->save();
-
-        app(AuditLog::class)->append('run.completed', 'agent', $run->id, 'claim', $run->claim_id, [
-            'run_id' => $run->id,
-            'status' => RunStatus::Failed->value,
-            'error' => $run->error,
-        ]);
+        $this->markRunFailed($this->runId, (string) $exception?->getMessage());
     }
 }
