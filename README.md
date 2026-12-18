@@ -140,7 +140,9 @@ Salin `.env.example` menjadi `.env` dan sesuaikan variabel berikut:
 | `EVAL_MIN_SEVERITY` | `2` | Severity minimum temuan yang dihitung sebagai prediksi anomali di `eval:run` |
 | `AUTH_TOKEN_TTL_MINUTES` | `480` | Masa berlaku token Sanctum (8 jam) |
 | `DEMO_PASSWORD` | — | Password untuk akun demo seeder |
-| `ALLOW_DEMO_RESET` | `false` | Set `true` hanya untuk lingkungan demo |
+| `ALLOW_DEMO_RESET` | `false` | Set `true` hanya untuk lingkungan demo (mengizinkan `demo:reset` dan `POST /admin/demo/reset`) |
+| `RUN_MIGRATIONS` | `false` | Kontainer `web`: jalankan migrasi saat start |
+| `SEED_IF_EMPTY` | `false` | Kontainer `web`: isi data demo saat start bila belum ada klaim (`demo:reset --if-empty`); tidak pernah menghapus data |
 
 ---
 
@@ -175,15 +177,47 @@ Seeder menaruh sekitar 29 run agen (lane B/C) di antrean. Untuk memprosesnya cep
 Satu image dipakai untuk tiga proses: `web` (nginx + php-fpm), `worker` (`queue:work`), dan `scheduler` (`schedule:work`).
 
 ```bash
-docker compose up --build -d                    # PostgreSQL + web + worker + scheduler di http://localhost:8080
-docker compose stop worker scheduler             # hentikan dulu sebelum mengisi ulang data
-docker compose exec web php artisan demo:reset --force   # bila ALLOW_DEMO_RESET=true; atau: php artisan db:seed --force
-docker compose start worker scheduler
+docker compose up --build -d          # PostgreSQL + web + worker + scheduler di http://localhost:8080
+docker compose logs -f web            # start pertama: migrasi + seed otomatis (~1 menit)
+docker compose exec web php artisan demo:reset --force   # reset kapan saja (butuh ALLOW_DEMO_RESET=true)
 ```
 
 `docker-compose.yml` membaca rahasia dari `.env` lokal Anda (tidak ikut image maupun repositori). `demo:reset` mencetak checksum data; dengan `SEED` yang sama hasilnya identik di mesin mana pun.
 
-Untuk hosting, jalankan image yang sama tiga kali dengan perintah `web`, `worker`, dan `scheduler`. Set `RUN_MIGRATIONS=true` pada proses `web` agar migrasi berjalan saat start.
+### Deploy ke Railway
+
+Satu repositori, satu Dockerfile, tiga service ditambah PostgreSQL. Railway membaca `Dockerfile` di root secara otomatis.
+
+1. **Project baru** → *Deploy from GitHub repo* → pilih repositori ini. Service pertama ini menjadi `web`.
+2. **Tambah database**: *New* → *Database* → *PostgreSQL* (nama service `Postgres`).
+3. **Variabel bersama** (*Project Settings* → *Shared Variables*), lalu bagikan ke ketiga service:
+
+   | Variabel | Nilai |
+   |---|---|
+   | `APP_KEY` | hasil `php artisan key:generate --show` |
+   | `APP_URL` | domain publik service web, mis. `https://siva-api.up.railway.app` |
+   | `DB_CONNECTION` | `pgsql` |
+   | `DB_URL` | `${{Postgres.DATABASE_URL}}` |
+   | `QUEUE_CONNECTION`, `CACHE_STORE` | `database` |
+   | `DEMO_PASSWORD` | kata sandi akun demo |
+   | `SIGNING_PRIVATE_KEY`, `SIGNING_PUBLIC_KEY` | hasil `php artisan siva:keygen --show` |
+   | `GEMINI_API_KEY`, `GEMINI_MODEL` | kunci dan model Gemini |
+   | `LLM_MODE`, `AGENT_PLANNER` | `live` dan `llm` (atau `replay`/`rule` untuk demo tanpa API) |
+   | `ALLOW_DEMO_RESET` | `true` bila admin boleh mereset demo |
+
+   Jangan menyalin nilai rahasia ke repositori; isi hanya di Railway.
+4. **Service `web`** (*Settings*):
+   - Variabel tambahan `RUN_MIGRATIONS=true` dan `SEED_IF_EMPTY=true`. Start pertama mengisi 300 klaim demo (~1 menit).
+   - *Healthcheck Path*: `/api/v1/health`.
+   - *Networking* → *Generate Domain*. Port dibaca dari `PORT` yang disuntikkan Railway.
+   - Biarkan satu replika (seed otomatis tidak dirancang untuk berjalan paralel).
+5. **Service `worker`**: *New* → *GitHub Repo* (repositori yang sama). *Start Command*: `siva-entrypoint worker`. Tanpa domain dan tanpa healthcheck.
+6. **Service `scheduler`**: sama seperti worker, *Start Command*: `siva-entrypoint scheduler`.
+7. Uji: `curl https://<domain>/api/v1/health` lalu login dengan `admin@siva.test` dan `DEMO_PASSWORD`.
+
+Start command Railway menggantikan `ENTRYPOINT` image, sehingga `siva-entrypoint worker` menjalankan mode yang benar. Untuk perintah satu kali, pakai `railway ssh` ke service `web`, lalu mis. `php artisan audit:verify`.
+
+**Biaya:** trial gratis Railway hanya 30 hari (kredit US$5) dan service dihentikan setelahnya. Agar link tetap aktif sampai penjurian (19 Januari 2027), pakai paket Hobby (US$5/bulan, termasuk kredit pemakaian US$5).
 
 ### Dokumentasi API (OpenAPI)
 
@@ -213,7 +247,8 @@ php artisan audit:verify
 php artisan eval:run
 
 # Reset data demo ke kondisi deterministik awal (jika ALLOW_DEMO_RESET=true).
-# Jawaban LLM yang sudah terekam di llm_cache dipertahankan untuk mode replay.
+# Akun, token login, dan jawaban LLM terekam (llm_cache) dipertahankan.
+# Versi HTTP untuk admin: POST /api/v1/admin/demo/reset (diproses worker).
 php artisan demo:reset
 ```
 
@@ -263,6 +298,7 @@ php artisan demo:reset
 | `GET /api/v1/batch/lane-a` → `POST /api/v1/batch/lane-a/proposals` | Rilis batch klaim Lane A yang bersih dan tidak ter-sampling (misalnya `CL-0063`) |
 | `CL-0071` → `POST /api/v1/claims/{id}/runs` | Klaim Lane A ter-sampling ditinjau satu per satu lewat run agen |
 | `GET /api/v1/dashboard/summary` | Hitungan per lane/status, `prevented_dispute_amount`, `override_rate`, sampling, evaluasi terakhir |
+| `GET /api/v1/audit?subject_type=claim&subject_id=17` | Riwayat audit satu klaim (supervisor/admin); daftar lengkap endpoint ada di `docs/PRD-API.md` |
 
 ---
 
@@ -274,7 +310,7 @@ Seluruh akun demo dibuat oleh seeder menggunakan kata sandi dari variabel `DEMO_
 | :--- | :--- | :--- | :--- |
 | **Verifikator (Casemix)** | `verifier@siva.test` | `$DEMO_PASSWORD` | Antrean, detail klaim, jalankan agen, setujui klarifikasi, keputusan di bawah ambang nilai besar, batch Lane A |
 | **Supervisor** | `supervisor@siva.test` | `$DEMO_PASSWORD` | Semua hak Verifikator + persetujuan kedua (`dual approval`) untuk klaim bernilai besar, akses `/audit` & `/evaluation/latest` |
-| **Admin** | `admin@siva.test` | `$DEMO_PASSWORD` | Semua hak Supervisor + `demo:reset`, menjalankan `evaluation/run`, dan pengelolaan paket aturan |
+| **Admin** | `admin@siva.test` | `$DEMO_PASSWORD` | Semua hak Supervisor + reset demo (`demo:reset` / `POST /admin/demo/reset`), menjalankan `evaluation/run`, dan pengelolaan paket aturan |
 
 ---
 
