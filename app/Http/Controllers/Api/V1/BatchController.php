@@ -38,6 +38,13 @@ final class BatchController extends Controller
             ->latest('id')
             ->first();
 
+        /**
+         * @body array{
+         *     eligible: array{count: int, total_amount: string, claims: list<ClaimResource>},
+         *     sampled: array{count: int, total_amount: string, claims: list<ClaimResource>},
+         *     open_proposal: ProposalResource|null,
+         * }
+         */
         return new JsonResponse([
             'eligible' => $this->group($request, $eligible),
             'sampled' => $this->group($request, $sampled),
@@ -59,6 +66,11 @@ final class BatchController extends Controller
 
         $proposal = $proposals->proposeBatchRelease($claimIds, $user);
 
+        /**
+         * @status 201
+         *
+         * @body ProposalResource
+         */
         return new JsonResponse((new ProposalResource($proposal))->resolve($request), 201);
     }
 

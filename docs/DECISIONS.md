@@ -202,6 +202,13 @@ Image `php:8.5-fpm-alpine` sempat dicoba, tetapi ekstensinya (bcmath, intl, pcnt
 ### D-050 `GET /audit`
 Log audit berpaginasi untuk supervisor dan admin, terbaru dulu (`seq` menurun), dengan filter `event`, `subject_type` + `subject_id`. Setiap entri menyertakan `prev_hash` dan `hash` agar klien bisa menelusuri rantai sendiri; pemeriksaan resmi tetap `GET /audit/verify`.
 
+### D-051 Kontrak OpenAPI `docs/openapi.json`
+- Kontrak untuk frontend dibuat oleh Scramble dari kode dan disimpan di repositori (`scramble.export_path`). `OpenApiContractTest` membuat ulang dokumen dan gagal bila file yang di-commit berbeda, bila ada respons error tanpa `code`, atau bila ada skema kosong.
+- `ApiErrorResponseExtension` mendokumentasikan error persis seperti `ApiExceptionRenderer` mengirimnya (`message`, `code`, `errors` untuk 422). Kode dan status error domain dibaca dari kelas exception-nya. Respons ditulis inline karena Scramble hanya menggabungkan respons inline yang berstatus sama (mis. empat 409 pada approve); reference per status saling menimpa.
+- Error dari service tercantum lewat `@throws` di controller. Respons yang dibangun dari array memakai anotasi `@body`/`@status` di statement `return`, dan kolom JSON di resource memakai `@var object`. Semuanya komentar PHPDoc, karena Scramble adalah dependensi dev dan tidak ada di image produksi.
+- `servers` ditetapkan di config (lokal 8000 dan Docker 8080) agar isi kontrak tidak bergantung pada `APP_URL` mesin.
+- Dua perubahan kecil di kode demi kontrak, perilaku tetap: `GET /health` memakai dua `return` (200 dan 503), dan `after_seq` dibaca di `RunController` lalu diteruskan ke `RunResource::afterSeq()` agar parameternya terdokumentasi.
+
 ## Keputusan terbuka (PRD 19.3)
 1. Laravel AI SDK atau loop sendiri: **loop sendiri** (D-032).
 2. Dua koneksi database (P1): **tidak diterapkan** (D-047).

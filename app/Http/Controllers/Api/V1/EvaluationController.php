@@ -31,6 +31,14 @@ final class EvaluationController extends Controller
             throw new NotFoundHttpException('Belum ada hasil evaluasi.');
         }
 
+        /**
+         * @body array{
+         *     id: int,
+         *     rule_pack_version: string,
+         *     metrics: array{min_severity: int, claims: int, labelled_claims: int, overall: array{tp: int, fp: int, fn: int, tn: int, precision: string|null, recall: string|null, f1: string|null}, per_rule: array<string, array{tp: int, fp: int, fn: int, tn: int, precision: string|null, recall: string|null, f1: string|null}>, missed_in_lane_a: int, agent: array{runs: int, avg_duration_ms: int|null, tool_calls: int, tool_calls_ok: int, tool_call_success_rate: string|null}, note: string},
+         *     created_at: string,
+         * }
+         */
         return new JsonResponse([
             'id' => $run->id,
             'rule_pack_version' => $run->rule_pack_version,

@@ -18,6 +18,8 @@ final class DemoResetController extends Controller
      * Queue a reset of the demo data (admin only, and only when ALLOW_DEMO_RESET=true).
      * Accounts and tokens are kept; claims, runs, proposals, decisions and the audit log
      * start over in one transaction, so requests made meanwhile wait (about a minute).
+     *
+     * @throws DemoResetDisabledException
      */
     public function __invoke(Request $request): JsonResponse
     {

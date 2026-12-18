@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\OpenApi\ApiErrorResponseExtension;
 use Dedoc\Scramble\Http\Middleware\RestrictedDocsAccess;
 use Dedoc\Scramble\OpenApiVersion;
 use Dedoc\Scramble\SecurityDocumentation\MiddlewareAuthSecurityStrategy;
@@ -31,7 +32,7 @@ return [
     /*
      * The path where your OpenAPI specification will be exported.
      */
-    'export_path' => 'api.json',
+    'export_path' => 'docs/openapi.json',
 
     /*
      * Cache configuration for the generated OpenAPI document.
@@ -120,7 +121,10 @@ return [
      * ],
      * ```
      */
-    'servers' => null,
+    'servers' => [
+        'Lokal (php artisan serve)' => 'http://localhost:8000/api/v1',
+        'Docker (docker compose)' => 'http://localhost:8080/api/v1',
+    ],
 
     /**
      * Determines how Scramble stores the descriptions of enum cases.
@@ -177,7 +181,9 @@ return [
         RestrictedDocsAccess::class,
     ],
 
-    'extensions' => [],
+    'extensions' => [
+        ApiErrorResponseExtension::class,
+    ],
 
     /*
      * Automatically document API security (OpenAPI `security` / `securitySchemes`) based on route

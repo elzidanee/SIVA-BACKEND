@@ -17,6 +17,9 @@ use App\Http\Resources\PaginatedResponse;
 use App\Http\Resources\ProposalResource;
 use App\Http\Resources\RunResource;
 use App\Models\Claim;
+use App\Support\Exceptions\ClaimLockedException;
+use App\Support\Exceptions\InvalidTransitionException;
+use App\Support\Exceptions\RunAlreadyActiveException;
 use App\Support\IsoTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +36,7 @@ final class ClaimController extends Controller
         /** @var array{lane?: string|null, status?: string|null, q?: string|null, sort?: string|null} $filters */
         $filters = $request->safe()->only(['lane', 'status', 'q', 'sort']);
 
+        /** @body array{data: list<ClaimResource>, meta: array{page: int, per_page: int, total: int}} */
         return PaginatedResponse::make(
             $claims->paginate($filters, (int) $request->integer('page', 1), (int) $request->integer('per_page', 20)),
             ClaimResource::class,
@@ -55,6 +59,7 @@ final class ClaimController extends Controller
     {
         $findings = $claim->currentFindings()->orderBy('rule_code')->orderBy('id')->get();
 
+        /** @body array{data: list<FindingResource>} */
         return new JsonResponse(['data' => FindingResource::collection($findings)->resolve($request)]);
     }
 
@@ -69,6 +74,12 @@ final class ClaimController extends Controller
             throw new NotFoundHttpException("Klaim #{$claim->id} belum memiliki memo.");
         }
 
+        /**
+         * @body array{
+         *     id: int, claim_id: int, run_id: int|null, claim_version: int, body_md: string,
+         *     validated: bool, source: 'llm'|'template', created_at: string,
+         * }
+         */
         return new JsonResponse([
             'id' => $memo->id,
             'claim_id' => $memo->claim_id,
@@ -88,12 +99,17 @@ final class ClaimController extends Controller
     {
         $proposals = $claim->proposals()->withCount('approvals')->orderByDesc('id')->get();
 
+        /** @body array{data: list<ProposalResource>} */
         return new JsonResponse(['data' => ProposalResource::collection($proposals)->resolve($request)]);
     }
 
     /**
      * Starts the agent on a claim (202). A cleared lane A claim is reopened for investigation;
      * a second active run is refused with 409 RUN_ALREADY_ACTIVE.
+     *
+     * @throws RunAlreadyActiveException
+     * @throws InvalidTransitionException
+     * @throws ClaimLockedException
      */
     public function startRun(Request $request, Claim $claim, AgentRunStarter $starter): JsonResponse
     {
@@ -101,6 +117,11 @@ final class ClaimController extends Controller
 
         $run = $starter->start($claim);
 
+        /**
+         * @status 202
+         *
+         * @body RunResource
+         */
         return new JsonResponse((new RunResource($run->refresh()))->resolve($request), 202);
     }
 }

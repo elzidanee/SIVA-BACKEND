@@ -18,13 +18,23 @@ use stdClass;
  */
 final class RunResource extends JsonResource
 {
+    private int $afterSeq = 0;
+
+    /**
+     * Keep only steps after this sequence number (GET /runs/{id}?after_seq=).
+     */
+    public function afterSeq(int $seq): self
+    {
+        $this->afterSeq = max(0, $seq);
+
+        return $this;
+    }
+
     /**
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array
     {
-        $afterSeq = max(0, (int) $request->integer('after_seq'));
-
         return [
             'id' => $this->id,
             'claim_id' => $this->claim_id,
@@ -38,14 +48,16 @@ final class RunResource extends JsonResource
             'ended_at' => IsoTime::format($this->ended_at),
             'created_at' => IsoTime::format($this->created_at),
             'steps' => $this->steps()
-                ->where('seq', '>', $afterSeq)
+                ->where('seq', '>', $this->afterSeq)
                 ->orderBy('seq')
                 ->get()
                 ->map(fn (AgentStep $step): array => [
                     'seq' => $step->seq,
                     'type' => $step->type->value,
                     'tool_name' => $step->tool_name,
+                    /** @var object Argumen atau konteks langkah; isinya tergantung `type`. */
                     'input' => $step->input === [] ? new stdClass : $step->input,
+                    /** @var object Hasil langkah; isinya tergantung `type`. */
                     'output' => $step->output === [] ? new stdClass : $step->output,
                     'status' => $step->status,
                     'latency_ms' => $step->latency_ms,

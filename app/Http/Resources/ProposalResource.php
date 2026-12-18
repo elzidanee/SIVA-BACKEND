@@ -24,10 +24,12 @@ final class ProposalResource extends JsonResource
             'claim_id' => $this->claim_id,
             'kind' => $this->kind->value,
             'claim_version' => $this->claim_version,
+            /** @var object Isi tergantung `kind`: lihat docs/PRD-API.md bagian 4.3. */
             'payload' => $this->payload,
             'payload_hash' => $this->payload_hash,
             'suggested_action' => $this->suggested_action?->value,
             'status' => $this->status->value,
+            /** @var int Jumlah persetujuan tercatat (persetujuan ganda: 1 dari 2). */
             'approvals' => $this->approvals_count ?? $this->approvals()->count(),
             'expires_at' => IsoTime::format($this->expires_at),
             'created_by_type' => $this->created_by_type,

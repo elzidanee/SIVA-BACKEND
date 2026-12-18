@@ -228,6 +228,21 @@ Dokumentasi interaktif dibuat otomatis oleh [Scramble](https://scramble.dedoc.co
 
 Untuk mencoba endpoint terautentikasi, login dulu lewat `POST /auth/login`, lalu isi token di kolom *Bearer* pada UI.
 
+#### Kontrak API untuk frontend: `docs/openapi.json`
+
+Spesifikasi OpenAPI 3.1 yang sama disimpan di repositori sebagai kontrak, sehingga frontend tidak perlu menjalankan backend untuk membacanya. Penjelasan per endpoint dalam bahasa Indonesia ada di `docs/PRD-API.md`.
+
+```bash
+# Backend: perbarui kontrak setelah mengubah endpoint (uji OpenApiContractTest gagal bila lupa)
+php artisan scramble:export
+
+# Frontend: tipe TypeScript dan mock server dari kontrak
+npx openapi-typescript docs/openapi.json -o src/types/api.ts
+npx @stoplight/prism-cli mock docs/openapi.json
+```
+
+Setiap respons error di kontrak memuat `code` (mis. `STALE_PROPOSAL`) sesuai PRD 14.1, termasuk error 409/410 dari lapisan domain.
+
 ### Perintah Verifikasi & Utilitas
 
 ```bash

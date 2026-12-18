@@ -28,6 +28,7 @@ final class AuditLogEntryResource extends JsonResource
             'actor_id' => $this->actor_id === null ? null : (int) $this->actor_id,
             'subject_type' => $this->subject_type,
             'subject_id' => $this->subject_id,
+            /** @var object Rincian peristiwa; isinya tergantung `event`. */
             'payload' => $this->payload,
             'prev_hash' => $this->prev_hash,
             'hash' => $this->hash,

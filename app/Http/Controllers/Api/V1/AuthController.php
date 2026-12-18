@@ -24,6 +24,7 @@ final class AuthController extends Controller
             $request->string('password')->toString(),
         );
 
+        /** @body array{token: string, user: UserResource} */
         return new JsonResponse([
             'token' => $result['token'],
             'user' => (new UserResource($result['user']))->resolve($request),

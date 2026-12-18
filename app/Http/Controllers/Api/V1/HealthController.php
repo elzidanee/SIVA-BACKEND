@@ -14,6 +14,16 @@ final class HealthController extends Controller
     {
         $report = $healthCheck->report();
 
-        return new JsonResponse($report, $report['status'] === 'ok' ? 200 : 503);
+        if ($report['status'] !== 'ok') {
+            /**
+             * @status 503
+             *
+             * @body array{status: 'degraded', db: 'down', queue: array{pending: null}}
+             */
+            return new JsonResponse($report, 503);
+        }
+
+        /** @body array{status: 'ok', db: 'ok', queue: array{pending: int}} */
+        return new JsonResponse($report);
     }
 }

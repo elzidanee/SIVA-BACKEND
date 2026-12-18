@@ -4,6 +4,8 @@ Dokumen turunan dari PRD utama (`prd_siva_sistem_identifikasi_dan_verifikasi_ano
 
 Pembaca utama: tim frontend (Next.js BFF) dan penguji API.
 
+**Kontrak mesin:** `docs/openapi.json` (OpenAPI 3.1, dibuat dari kode dengan `php artisan scramble:export`). Pakai file itu untuk tipe TypeScript dan mock server; pakai dokumen ini untuk memahami alur dan aturannya. Uji `OpenApiContractTest` gagal bila kontrak tertinggal dari kode.
+
 ---
 
 ## 1. Ringkasan endpoint
@@ -278,9 +280,9 @@ Pengguna yang sedang login. Pakai untuk menentukan menu per peran.
 
 **200**
 ```json
-{"data": {"id": 1, "name": "Verifikator Demo", "email": "verifier@siva.test", "role": "verifier"}}
+{"id": 1, "name": "Verifikator Demo", "email": "verifier@siva.test", "role": "verifier"}
 ```
-Catatan: respons ini dibungkus `data` (format Laravel API Resource), berbeda dengan `user` di respons login.
+Objek tunggal tidak pernah dibungkus `data` (`JsonResource::withoutWrapping()`); `data` hanya dipakai untuk daftar.
 
 ---
 

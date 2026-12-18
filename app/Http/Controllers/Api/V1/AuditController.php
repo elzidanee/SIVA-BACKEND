@@ -25,6 +25,7 @@ final class AuditController extends Controller
         /** @var array{event?: string|null, subject_type?: string|null, subject_id?: string|null} $filters */
         $filters = $request->safe()->only(['event', 'subject_type', 'subject_id']);
 
+        /** @body array{data: list<AuditLogEntryResource>, meta: array{page: int, per_page: int, total: int}} */
         return PaginatedResponse::make(
             $auditLog->paginate($filters, (int) $request->integer('page', 1), (int) $request->integer('per_page', 20)),
             AuditLogEntryResource::class,
@@ -39,6 +40,7 @@ final class AuditController extends Controller
     {
         Gate::authorize(Ability::ViewAudit->value);
 
+        /** @body array{valid: bool, checked: int, first_bad_seq: int|null} */
         return new JsonResponse($auditLog->verify());
     }
 }

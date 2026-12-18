@@ -50,6 +50,7 @@ final class ClaimDetailResource extends JsonResource
                 'content_text' => $document->content_text,
                 'received_at' => IsoTime::format($document->received_at),
             ])->all(),
+            /** @var list<FindingResource> Temuan untuk versi klaim saat ini. */
             'findings' => FindingResource::collection($this->currentFindings()->orderBy('rule_code')->orderBy('id')->get())->resolve($request),
             'latest_run' => $latestRun === null ? null : [
                 'id' => $latestRun->id,
@@ -59,9 +60,11 @@ final class ClaimDetailResource extends JsonResource
                 'started_at' => IsoTime::format($latestRun->started_at),
                 'ended_at' => IsoTime::format($latestRun->ended_at),
             ],
+            /** @var list<ProposalResource> Proposal yang masih `proposed`; tombol aksi di UI berasal dari sini. */
             'open_proposals' => ProposalResource::collection(
                 $this->proposals()->where('status', ProposalStatus::Proposed)->orderBy('id')->get(),
             )->resolve($request),
+            /** @var DecisionResource|null */
             'decision' => $decision === null ? null : (new DecisionResource($decision))->resolve($request),
         ];
     }

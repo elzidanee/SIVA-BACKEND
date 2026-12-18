@@ -25,6 +25,7 @@ final class FindingResource extends JsonResource
             'claim_version' => $this->claim_version,
             'severity' => $this->severity,
             'score' => $this->score,
+            /** @var object `refs` (data pembanding), `values` (angka dari klaim), `claim_line_ids` (baris yang ditandai). */
             'evidence' => $this->evidence,
             'explanation' => $this->explanation,
             'run_id' => $this->run_id,
