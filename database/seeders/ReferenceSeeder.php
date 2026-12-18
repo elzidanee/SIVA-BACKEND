@@ -13,8 +13,6 @@ use App\Models\RefDxProcedure;
 use App\Models\RefItem;
 use App\Models\RefProcedure;
 use App\Models\RefTariff;
-use Faker\Factory as FakerFactory;
-use Faker\Generator;
 use Illuminate\Database\Seeder;
 
 /**
@@ -49,16 +47,15 @@ final class ReferenceSeeder extends Seeder
 
     public function run(): void
     {
-        $faker = FakerFactory::create();
-        $faker->seed((int) config('siva.seed'));
+        $random = new SeededRandom((int) config('siva.seed'));
 
         $this->seedProviders();
-        $this->seedMembers($faker);
-        $this->seedDiagnoses($faker);
-        $this->seedProcedures($faker);
+        $this->seedMembers($random);
+        $this->seedDiagnoses($random);
+        $this->seedProcedures($random);
         $this->seedItems();
-        $this->seedTariffs($faker);
-        $this->seedAllowedPairs($faker);
+        $this->seedTariffs($random);
+        $this->seedAllowedPairs($random);
     }
 
     public static function itemCode(int $number): string
@@ -88,38 +85,38 @@ final class ReferenceSeeder extends Seeder
         }
     }
 
-    private function seedMembers(Generator $faker): void
+    private function seedMembers(SeededRandom $random): void
     {
         for ($number = 1; $number <= 120; $number++) {
             Member::query()->create([
                 'pseudo_id' => sprintf('MBR-%04d', $number),
-                'birth_year' => $faker->numberBetween(1950, 2015),
-                'sex' => $faker->randomElement(['L', 'P']),
+                'birth_year' => $random->numberBetween(1950, 2015),
+                'sex' => $random->randomElement(['L', 'P']),
             ]);
         }
     }
 
-    private function seedDiagnoses(Generator $faker): void
+    private function seedDiagnoses(SeededRandom $random): void
     {
         for ($number = 1; $number <= 30; $number++) {
-            $losMin = $faker->numberBetween(1, 3);
+            $losMin = $random->numberBetween(1, 3);
 
             RefDiagnosis::query()->create([
                 'code' => sprintf('DX%03d', $number),
                 'name' => sprintf('Diagnosis Simulasi %02d', $number),
                 'los_min' => $losMin,
-                'los_max' => $losMin + $faker->numberBetween(2, 6),
+                'los_max' => $losMin + $random->numberBetween(2, 6),
             ]);
         }
     }
 
-    private function seedProcedures(Generator $faker): void
+    private function seedProcedures(SeededRandom $random): void
     {
         for ($number = 1; $number <= 40; $number++) {
             RefProcedure::query()->create([
                 'code' => sprintf('PR%03d', $number),
                 'name' => sprintf('Prosedur Simulasi %02d', $number),
-                'category' => $faker->randomElement(['minor', 'mayor', 'diagnostik']),
+                'category' => $random->randomElement(['minor', 'mayor', 'diagnostik']),
             ]);
         }
     }
@@ -137,7 +134,7 @@ final class ReferenceSeeder extends Seeder
         }
     }
 
-    private function seedTariffs(Generator $faker): void
+    private function seedTariffs(SeededRandom $random): void
     {
         $codes = [];
 
@@ -151,7 +148,7 @@ final class ReferenceSeeder extends Seeder
 
         foreach ($codes as $code => $category) {
             [$min, $max] = self::PRICE_RANGES[$category];
-            $baseMedian = $faker->numberBetween($min, $max);
+            $baseMedian = $random->numberBetween($min, $max);
 
             foreach (self::ROOM_CLASSES as $roomClass => $factor) {
                 $median = $this->roundToThousand((int) bcmul((string) $baseMedian, $factor, 0));
@@ -166,7 +163,7 @@ final class ReferenceSeeder extends Seeder
         }
     }
 
-    private function seedAllowedPairs(Generator $faker): void
+    private function seedAllowedPairs(SeededRandom $random): void
     {
         $procedures = array_map(fn (int $number): string => sprintf('PR%03d', $number), range(1, 40));
         $medicines = array_map(self::itemCode(...), range(...self::ITEM_RANGES['obat']));
@@ -175,13 +172,13 @@ final class ReferenceSeeder extends Seeder
         for ($number = 1; $number <= 30; $number++) {
             $dxCode = sprintf('DX%03d', $number);
 
-            foreach ($faker->randomElements($procedures, $faker->numberBetween(3, 5)) as $procedureCode) {
+            foreach ($random->randomElements($procedures, $random->numberBetween(3, 5)) as $procedureCode) {
                 RefDxProcedure::query()->insert(['dx_code' => $dxCode, 'procedure_code' => $procedureCode]);
             }
 
             $items = [
-                ...$faker->randomElements($medicines, $faker->numberBetween(6, 9)),
-                ...$faker->randomElements($examinations, $faker->numberBetween(2, 3)),
+                ...$random->randomElements($medicines, $random->numberBetween(6, 9)),
+                ...$random->randomElements($examinations, $random->numberBetween(2, 3)),
             ];
 
             foreach ($items as $itemCode) {

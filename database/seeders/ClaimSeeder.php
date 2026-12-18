@@ -20,8 +20,6 @@ use App\Models\RefItem;
 use App\Models\RefProcedure;
 use App\Models\RefTariff;
 use Carbon\CarbonImmutable;
-use Faker\Factory as FakerFactory;
-use Faker\Generator;
 use Illuminate\Database\Seeder;
 
 /**
@@ -76,7 +74,7 @@ final class ClaimSeeder extends Seeder
 
     private const DUAL_APPROVAL_TARGET_TOTAL = 21_000_000;
 
-    private Generator $faker;
+    private SeededRandom $random;
 
     /** @var array{diagnoses: array<string, array{0: int, 1: int}>, procedures: array<string, list<string>>, medicines: array<string, list<string>>, examinations: array<string, list<string>>, tariffs: array<string, array{median: int, max_ref: int}>, names: array<string, string>, others: list<string>, all_procedures: list<string>, all_medicines: list<string>, all_examinations: list<string>, providers: list<int>, members: list<int>} */
     private array $ref;
@@ -88,9 +86,9 @@ final class ClaimSeeder extends Seeder
 
     public function run(): void
     {
-        $this->faker = FakerFactory::create();
-        $this->faker->seed((int) config('siva.seed') + 1);
         $this->ref = $this->loadReference();
+
+        $this->random = new SeededRandom((int) config('siva.seed') + 1);
 
         $diagnoses = array_keys($this->ref['diagnoses']);
         $peerDiagnoses = array_slice($diagnoses, -count(self::PEER_GROUP_CLASSES));
@@ -138,7 +136,7 @@ final class ClaimSeeder extends Seeder
         $reserved = array_map(fn (int $number): int => $number - 1, self::RESERVED_FIXTURES);
         $free = array_values(array_diff(range(0, self::CLAIM_COUNT - 1), $reserved));
 
-        $peerMembers = $this->faker->randomElements($free, self::PEER_GROUP_SIZE * count(self::PEER_GROUP_CLASSES));
+        $peerMembers = $this->random->randomElements($free, self::PEER_GROUP_SIZE * count(self::PEER_GROUP_CLASSES));
         $peerMemberOf = [];
         $peerOutliers = [];
 
@@ -154,10 +152,10 @@ final class ClaimSeeder extends Seeder
 
         // Last claims of members in window 1 (indices 180..239): safe to lengthen or follow up.
         $lastInWindowOne = array_values(array_filter($free, fn (int $index): bool => $index >= 180 && $index < 240));
-        $tail = $this->faker->randomElements($lastInWindowOne, 8);
+        $tail = $this->random->randomElements($lastInWindowOne, 8);
         $free = array_values(array_diff($free, $tail));
 
-        $picked = $this->faker->randomElements($free, 23);
+        $picked = $this->random->randomElements($free, 23);
 
         return [
             'peer_member_of' => $peerMemberOf,
@@ -301,19 +299,19 @@ final class ClaimSeeder extends Seeder
      */
     private function cleanSpec(int $index, ?string $dxCode = null, ?string $roomClass = null, int $minLos = 1, ?int $admissionOffset = null): array
     {
-        $dxCode ??= $this->faker->randomElement($this->naturalDiagnoses);
-        $roomClass ??= $this->faker->randomElement(array_keys(ReferenceSeeder::ROOM_CLASSES));
+        $dxCode ??= $this->random->randomElement($this->naturalDiagnoses);
+        $roomClass ??= $this->random->randomElement(array_keys(ReferenceSeeder::ROOM_CLASSES));
         [$losMin, $losMax] = $this->ref['diagnoses'][$dxCode];
-        $los = $this->faker->numberBetween(max($losMin, $minLos), max(min($losMax, self::MAX_LOS), $minLos));
+        $los = $this->random->numberBetween(max($losMin, $minLos), max(min($losMax, self::MAX_LOS), $minLos));
 
         $window = intdiv($index, count($this->ref['members']));
         $admission = CarbonImmutable::parse(self::FIRST_ADMISSION, 'UTC')
-            ->addDays($window * self::MEMBER_WINDOW_DAYS + ($admissionOffset ?? $this->faker->numberBetween(0, 4)));
+            ->addDays($window * self::MEMBER_WINDOW_DAYS + ($admissionOffset ?? $this->random->numberBetween(0, 4)));
 
         return $this->buildSpec(
             sprintf('CL-%04d', $index + 1),
             $this->ref['members'][$index % count($this->ref['members'])],
-            $this->faker->randomElement($this->ref['providers']),
+            $this->random->randomElement($this->ref['providers']),
             $dxCode,
             $roomClass,
             $admission,
@@ -329,24 +327,24 @@ final class ClaimSeeder extends Seeder
     {
         $lines = [$this->line('IT001', LineCategory::Kamar, $roomClass, max($los, 1), $admission->setTime(9, 0))];
 
-        foreach ($this->faker->randomElements($this->ref['procedures'][$dxCode], $this->faker->numberBetween(1, 2)) as $code) {
+        foreach ($this->random->randomElements($this->ref['procedures'][$dxCode], $this->random->numberBetween(1, 2)) as $code) {
             $lines[] = $this->line($code, LineCategory::Tindakan, $roomClass, 1, $this->dayBetween($admission, $los));
         }
 
         $medicines = $this->ref['medicines'][$dxCode];
 
-        foreach ($this->faker->randomElements($medicines, min(count($medicines), $this->faker->numberBetween(4, 8))) as $code) {
-            $lines[] = $this->line($code, LineCategory::Obat, $roomClass, $this->faker->numberBetween(1, 3), $this->dayBetween($admission, $los));
+        foreach ($this->random->randomElements($medicines, min(count($medicines), $this->random->numberBetween(4, 8))) as $code) {
+            $lines[] = $this->line($code, LineCategory::Obat, $roomClass, $this->random->numberBetween(1, 3), $this->dayBetween($admission, $los));
         }
 
         $examinations = $this->ref['examinations'][$dxCode];
 
-        foreach ($this->faker->randomElements($examinations, $this->faker->numberBetween(0, min(3, count($examinations)))) as $code) {
+        foreach ($this->random->randomElements($examinations, $this->random->numberBetween(0, min(3, count($examinations)))) as $code) {
             $lines[] = $this->line($code, LineCategory::Penunjang, $roomClass, 1, $this->dayBetween($admission, $los));
         }
 
-        if ($this->faker->boolean()) {
-            $lines[] = $this->line($this->faker->randomElement($this->ref['others']), LineCategory::Lain, $roomClass, 1, $this->dayBetween($admission, $los));
+        if ($this->random->boolean()) {
+            $lines[] = $this->line($this->random->randomElement($this->ref['others']), LineCategory::Lain, $roomClass, 1, $this->dayBetween($admission, $los));
         }
 
         return [
@@ -431,17 +429,17 @@ final class ClaimSeeder extends Seeder
     {
         $dxCode = $sameEpisode
             ? $earlier['claim']['dx_code']
-            : $this->faker->randomElement(array_values(array_diff($this->naturalDiagnoses, [$earlier['claim']['dx_code']])));
+            : $this->random->randomElement(array_values(array_diff($this->naturalDiagnoses, [$earlier['claim']['dx_code']])));
         [$losMin, $losMax] = $this->ref['diagnoses'][$dxCode];
 
         return $this->buildSpec(
             sprintf('CL-%04d', $index + 1),
             $earlier['claim']['member_id'],
-            $sameEpisode ? $earlier['claim']['provider_id'] : $this->faker->randomElement($this->ref['providers']),
+            $sameEpisode ? $earlier['claim']['provider_id'] : $this->random->randomElement($this->ref['providers']),
             $dxCode,
-            $sameEpisode ? $earlier['claim']['room_class'] : $this->faker->randomElement(array_keys(ReferenceSeeder::ROOM_CLASSES)),
+            $sameEpisode ? $earlier['claim']['room_class'] : $this->random->randomElement(array_keys(ReferenceSeeder::ROOM_CLASSES)),
             CarbonImmutable::parse($earlier['claim']['discharge_date'], 'UTC')->addDays($gapDays),
-            $this->faker->numberBetween($losMin, min($losMax, self::MAX_LOS)),
+            $this->random->numberBetween($losMin, min($losMax, self::MAX_LOS)),
             CarbonImmutable::parse('2026-12-15 00:00:00', 'UTC')->addMinutes($index),
         );
     }
@@ -530,7 +528,7 @@ final class ClaimSeeder extends Seeder
         $allowed = $this->ref['procedures'][$spec['claim']['dx_code']];
         $candidates = array_values(array_diff($this->ref['all_procedures'], $allowed));
 
-        foreach ($this->faker->randomElements($candidates, $count) as $code) {
+        foreach ($this->random->randomElements($candidates, $count) as $code) {
             $spec['lines'][] = $this->line($code, LineCategory::Tindakan, $spec['claim']['room_class'], 1, $this->dayInStay($spec), noise: false);
         }
 
@@ -589,7 +587,7 @@ final class ClaimSeeder extends Seeder
     {
         $tariff = $this->ref['tariffs']["{$code}|{$roomClass}"];
         $price = $noise
-            ? min((int) (round($tariff['median'] * (1 + $this->faker->numberBetween(-150, 150) / 1000) / 100) * 100), $tariff['max_ref'])
+            ? min((int) (round($tariff['median'] * (1 + $this->random->numberBetween(-150, 150) / 1000) / 100) * 100), $tariff['max_ref'])
             : $tariff['median'];
 
         return $this->rawLine($code, $category, $this->ref['names'][$code], $qty, $price, $performedAt);
@@ -612,7 +610,7 @@ final class ClaimSeeder extends Seeder
 
     private function dayBetween(CarbonImmutable $admission, int $los): CarbonImmutable
     {
-        return $admission->addDays($this->faker->numberBetween(0, $los))->setTime(9, 0);
+        return $admission->addDays($this->random->numberBetween(0, $los))->setTime(9, 0);
     }
 
     /**
