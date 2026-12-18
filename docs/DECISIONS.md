@@ -185,9 +185,15 @@ Faker menarik angka dari engine Mt19937 global PHP. Kode lain yang ikut menarik 
 - Timeout job `RunAgent` dan `ResumeAgentRun` 300 detik; `DB_QUEUE_RETRY_AFTER` 360 agar job yang masih berjalan tidak diambil worker lain.
 - Bila job dicoba ulang dan run masih `running` (percobaan sebelumnya dihentikan karena timeout atau worker mati), run ditandai `failed` dengan pesan untuk menjalankan ulang lewat `POST /claims/{id}/runs`, sehingga klaim tidak terkunci oleh run yang macet.
 
+### D-047 Dua koneksi database tidak diterapkan (PRD 19.3 butir 2)
+Diputuskan 18 Des 2026. Bila `DecisionGate` dan `AuditLog` menulis lewat koneksi `pgsql_gate`, satu persetujuan terbagi ke dua transaksi: tidak atomik lagi, dan insert `decisions` lewat koneksi gate (yang mengambil kunci `FOR KEY SHARE` pada klaim lewat foreign key) akan menunggu kunci `FOR UPDATE` yang dipegang koneksi utama di proses yang sama, sehingga macet. Audit juga ditulis dari job di luar gerbang. Perlindungan yang ada dinilai cukup: trigger insert-only pada `decisions` dan `audit_log`, tanda tangan Ed25519 yang diverifikasi saat eksekusi, rantai hash audit, dan uji arsitektur yang melarang kode agen menyentuh model keputusan, persetujuan, dan audit. `DB_GATE_*` dan `docs/DB-ROLES.md` tidak dibuat.
+
+### D-048 Image Docker
+Satu image (`php:8.5-fpm-alpine`) untuk tiga proses yang dipilih lewat perintah kontainer: `web` (nginx + php-fpm lewat supervisord, migrasi bila `RUN_MIGRATIONS=true`), `worker` (`queue:work`), `scheduler` (`schedule:work`). Konfigurasi berada di folder `docker/` (disetujui pemilik proyek). Dependensi dev Composer tidak dipasang, sehingga Scramble (`/docs/api`) tidak tersedia di image produksi.
+
 ## Keputusan terbuka (PRD 19.3)
 1. Laravel AI SDK atau loop sendiri: **loop sendiri** (D-032).
-2. Dua koneksi database (P1): belum.
+2. Dua koneksi database (P1): **tidak diterapkan** (D-047).
 3. Nilai akhir ambang: memakai default Bagian 7.
 4. Daftar akhir 30 diagnosis dan parameter aturan: belum.
 5. Hosting API: belum.
