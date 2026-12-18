@@ -640,7 +640,7 @@ Prioritas: **P0** wajib, **P1** wajib sebelum freeze, **P2** stretch. Freeze fit
 
 ### M3 Penguatan (≤ 31 Des)
 - [x] P1 `llm_cache` + `ReplayClient`, `LLM_MODE`
-- [ ] P1 Dua koneksi DB dan `docs/DB-ROLES.md`
+- [x] P1 Dua koneksi DB dan `docs/DB-ROLES.md` *(ditutup: memakai 1 koneksi DB saja, lihat `docs/DECISIONS.md` D-047)*
 - [x] P1 `demo:reset` deterministik, uji determinisme seeder
 - [ ] P1 Dockerfile (php-fpm + nginx) dan konfigurasi tiga proses (web, worker, scheduler); deploy
 - [ ] P1 Uji penuh, penanganan kegagalan LLM, README lengkap, daftar library dan lisensi
