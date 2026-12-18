@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Agent\Orchestrator;
 
+use App\Agent\Llm\LlmBudget;
 use App\Agent\Memo\TemplateMemoWriter;
 use App\Agent\Planner\Planner;
 use App\Agent\Tools\ToolContext;
@@ -39,6 +40,7 @@ final class AgentRunner
         private readonly ClaimAssessor $assessor,
         private readonly TemplateMemoWriter $memoWriter,
         private readonly StepLogger $steps,
+        private readonly LlmBudget $llmBudget,
     ) {}
 
     public function run(AgentRun $run): AgentRun
@@ -90,6 +92,17 @@ final class AgentRunner
     }
 
     private function loop(AgentRun $run): AgentRun
+    {
+        $this->llmBudget->start((int) config('siva.agent.llm_budget_seconds'));
+
+        try {
+            return $this->runSteps($run);
+        } finally {
+            $this->llmBudget->stop();
+        }
+    }
+
+    private function runSteps(AgentRun $run): AgentRun
     {
         while ($run->step_count < $run->max_steps) {
             $state = RunState::load($run);

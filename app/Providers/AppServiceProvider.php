@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Agent\Llm\BudgetedClient;
 use App\Agent\Llm\FakeClient;
 use App\Agent\Llm\GeminiClient;
+use App\Agent\Llm\LlmBudget;
 use App\Agent\Llm\LlmClient;
 use App\Agent\Llm\RecordingClient;
 use App\Agent\Llm\ReplayClient;
@@ -33,15 +35,19 @@ final class AppServiceProvider extends ServiceProvider
             ? $this->app->make(RulePlanner::class)
             : $this->app->make(LlmPlanner::class));
 
+        $this->app->singleton(LlmBudget::class);
+
         $this->app->singleton(LlmClient::class, function (): LlmClient {
             $mode = (string) config('siva.llm.mode');
 
-            return match ($mode) {
+            $client = match ($mode) {
                 'fake' => new FakeClient,
                 'live' => new RecordingClient(GeminiClient::fromConfig()),
                 'replay' => new ReplayClient((string) config('siva.llm.gemini.model')),
                 default => throw new RuntimeException("LLM_MODE '{$mode}' tidak dikenal (fake, live, replay)."),
             };
+
+            return new BudgetedClient($client, $this->app->make(LlmBudget::class));
         });
     }
 

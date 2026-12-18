@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Agent\Llm;
 
+use Closure;
 use RuntimeException;
 use Throwable;
 
@@ -13,21 +14,22 @@ use Throwable;
  */
 final class FakeClient implements LlmClient
 {
-    /** @var list<string|Throwable> */
+    /** @var list<string|Throwable|Closure> */
     private array $queue = [];
 
-    /** @var array<string, list<string|Throwable>> responses reserved for one `purpose` option */
+    /** @var array<string, list<string|Throwable|Closure>> responses reserved for one `purpose` option */
     private array $queuesByPurpose = [];
 
     /** @var list<array{messages: list<array{role: string, content: string}>, options: array<string, mixed>}> */
     private array $calls = [];
 
     /**
-     * Queues responses. Arrays are encoded as JSON; a Throwable is thrown when its turn comes.
+     * Queues responses. Arrays are encoded as JSON; a Throwable is thrown when its turn comes; a
+     * Closure is called then (e.g. to let time pass) and returns the text.
      *
-     * @param  string|array<mixed>|Throwable  ...$responses
+     * @param  string|array<mixed>|Throwable|Closure(): string  ...$responses
      */
-    public function push(string|array|Throwable ...$responses): self
+    public function push(string|array|Throwable|Closure ...$responses): self
     {
         foreach ($responses as $response) {
             $this->queue[] = is_array($response)
@@ -42,9 +44,9 @@ final class FakeClient implements LlmClient
      * Queues responses for calls whose `purpose` option matches (plan, draft_review_memo,
      * extract_from_document, clarification_message); they are served before the shared queue.
      *
-     * @param  string|array<mixed>|Throwable  ...$responses
+     * @param  string|array<mixed>|Throwable|Closure(): string  ...$responses
      */
-    public function pushFor(string $purpose, string|array|Throwable ...$responses): self
+    public function pushFor(string $purpose, string|array|Throwable|Closure ...$responses): self
     {
         foreach ($responses as $response) {
             $this->queuesByPurpose[$purpose][] = is_array($response)
@@ -70,6 +72,10 @@ final class FakeClient implements LlmClient
 
         if ($next instanceof Throwable) {
             throw $next;
+        }
+
+        if ($next instanceof Closure) {
+            $next = (string) $next();
         }
 
         return new LlmResponse($next, 'fake');

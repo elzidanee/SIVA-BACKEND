@@ -1,0 +1,65 @@
+# Local stack with the production image: PostgreSQL + web + worker + scheduler.
+#   docker compose up --build
+#   docker compose exec web php artisan demo:reset --force   (needs ALLOW_DEMO_RESET=true)
+# Secrets come from your local .env (never committed). The API listens on http://localhost:8080.
+
+x-siva: &siva
+  build: .
+  image: siva-api
+  env_file: .env
+  environment:
+    APP_ENV: production
+    APP_URL: http://localhost:8080
+    DB_HOST: db
+    DB_PORT: 5432
+    DB_DATABASE: siva_backend
+    DB_USERNAME: siva
+    DB_PASSWORD: siva-local-only
+    QUEUE_CONNECTION: database
+    LOG_CHANNEL: stderr
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: siva_backend
+      POSTGRES_USER: siva
+      POSTGRES_PASSWORD: siva-local-only
+    volumes:
+      - siva-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U siva -d siva_backend"]
+      interval: 5s
+      retries: 10
+
+  web:
+    <<: *siva
+    command: web
+    environment:
+      APP_ENV: production
+      APP_URL: http://localhost:8080
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_DATABASE: siva_backend
+      DB_USERNAME: siva
+      DB_PASSWORD: siva-local-only
+      QUEUE_CONNECTION: database
+      LOG_CHANNEL: stderr
+      RUN_MIGRATIONS: "true"
+    ports:
+      - "8080:8080"
+
+  worker:
+    <<: *siva
+    command: worker
+
+  scheduler:
+    <<: *siva
+    command: scheduler
+
+volumes:
+  siva-db:

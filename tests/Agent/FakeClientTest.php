@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Agent;
 
+use App\Agent\Llm\BudgetedClient;
 use App\Agent\Llm\FakeClient;
 use App\Agent\Llm\LlmClient;
 use RuntimeException;
@@ -11,9 +12,12 @@ use Tests\TestCase;
 
 final class FakeClientTest extends TestCase
 {
-    public function test_fake_mode_binds_the_fake_client(): void
+    public function test_fake_mode_binds_the_fake_client_behind_the_budget(): void
     {
-        $this->assertInstanceOf(FakeClient::class, $this->app->make(LlmClient::class));
+        $client = $this->app->make(LlmClient::class);
+
+        $this->assertInstanceOf(BudgetedClient::class, $client);
+        $this->assertInstanceOf(FakeClient::class, (fn (): LlmClient => $this->inner)->call($client));
     }
 
     public function test_it_returns_queued_responses_in_order_and_records_calls(): void

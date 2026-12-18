@@ -610,38 +610,38 @@ Uji: setidaknya 90% klaim non-anomali menghasilkan lane A, dan setiap aturan men
 Prioritas: **P0** wajib, **P1** wajib sebelum freeze, **P2** stretch. Freeze fitur: **31 Desember 2026**. Setelah itu hanya perbaikan bug, README, dan persiapan demo.
 
 ### M0 Fondasi (15–17 Des)
-- [ ] P0 Proyek Laravel 13 (`apps/api`), PostgreSQL, Sanctum, `install:api`, Pint, Pest/PHPUnit
-- [ ] P0 Migrasi seluruh tabel Bagian 8, trigger penolak UPDATE/DELETE pada `decisions` dan `audit_log`
-- [ ] P0 Enum, model, relasi, `ClaimLockedException`
-- [ ] P0 Autentikasi (`/auth/login`, `/me`, `/auth/logout`), peran, Policy, akun demo
-- [ ] P0 `config/siva.php`, `.env.example` lengkap, `siva:keygen`
-- [ ] P0 `LlmClient` + `FakeClient`, `docs/DECISIONS.md`, kerangka README sembilan bagian
-- [ ] P0 `GET /health`
+- [x] P0 Proyek Laravel 13 (`apps/api`), PostgreSQL, Sanctum, `install:api`, Pint, Pest/PHPUnit
+- [x] P0 Migrasi seluruh tabel Bagian 8, trigger penolak UPDATE/DELETE pada `decisions` dan `audit_log`
+- [x] P0 Enum, model, relasi, `ClaimLockedException`
+- [x] P0 Autentikasi (`/auth/login`, `/me`, `/auth/logout`), peran, Policy, akun demo
+- [x] P0 `config/siva.php`, `.env.example` lengkap, `siva:keygen`
+- [x] P0 `LlmClient` + `FakeClient`, `docs/DECISIONS.md`, kerangka README sembilan bagian
+- [x] P0 `GET /health`
 **Penerimaan:** `php artisan migrate --seed` dan `php artisan test` hijau; login via curl menghasilkan token.
 
 ### M1 Irisan vertikal (≤ 22 Des)
-- [ ] P0 Seeder dasar (referensi + 300 klaim bersih) dan `ground_truth`
-- [ ] P0 R01, R04, R09 + `RuleEngine`, `Scorer`, `LaneAssigner`, `PriorityCalculator`
-- [ ] P0 `TriageClaim`, `GET /claims`, `GET /claims/{id}`, `GET /claims/{id}/findings`
-- [ ] P0 `AgentRunner` + `RulePlanner` + tool `run_rules`, `calc_priority`, `draft_review_memo` (templat), `propose_decision`
-- [ ] P0 `ProposalService`, `Signer`, `DecisionGate`, `AuditLog`, `POST /proposals/{id}/approve`, `GET /audit/verify`
-- [ ] P0 Lima uji persetujuan wajib
+- [x] P0 Seeder dasar (referensi + 300 klaim bersih) dan `ground_truth`
+- [x] P0 R01, R04, R09 + `RuleEngine`, `Scorer`, `LaneAssigner`, `PriorityCalculator`
+- [x] P0 `TriageClaim`, `GET /claims`, `GET /claims/{id}`, `GET /claims/{id}/findings`
+- [x] P0 `AgentRunner` + `RulePlanner` + tool `run_rules`, `calc_priority`, `draft_review_memo` (templat), `propose_decision`
+- [x] P0 `ProposalService`, `Signer`, `DecisionGate`, `AuditLog`, `POST /proposals/{id}/approve`, `GET /audit/verify`
+- [x] P0 Lima uji persetujuan wajib
 **Penerimaan (skrip uji end-to-end):** impor klaim anomali → triase → lane B → agen berjalan → proposal keputusan → verifikator `hold` → klaim terkunci → keputusan kedua pada klaim sama ditolak → `audit:verify` valid.
 
 ### M2 Perluasan (≤ 28 Des)
-- [ ] P0 R02–R03, R05–R08, R10–R12; suntikan anomali lengkap (16.2); fixture demo (16.3)
-- [ ] P0 Seluruh 10 tool, `LlmPlanner` (live Gemini) + fallback `RulePlanner`
-- [ ] P0 Klarifikasi dengan jeda/lanjut, `HospitalSimulator`, `extract_from_document`
-- [ ] P0 `MemoValidator` dan memo LLM
-- [ ] P0 `GET /runs/{id}`, `POST /claims/{id}/runs`, `GET /dashboard/summary`
-- [ ] P1 Batch lane A + sampling, persetujuan ganda
-- [ ] P1 `eval:run` dan endpoint evaluasi
+- [x] P0 R02–R03, R05–R08, R10–R12; suntikan anomali lengkap (16.2); fixture demo (16.3)
+- [x] P0 Seluruh 10 tool, `LlmPlanner` (live Gemini) + fallback `RulePlanner`
+- [x] P0 Klarifikasi dengan jeda/lanjut, `HospitalSimulator`, `extract_from_document`
+- [x] P0 `MemoValidator` dan memo LLM
+- [x] P0 `GET /runs/{id}`, `POST /claims/{id}/runs`, `GET /dashboard/summary`
+- [x] P1 Batch lane A + sampling, persetujuan ganda
+- [x] P1 `eval:run` dan endpoint evaluasi
 **Penerimaan:** skenario `CL-0017` berjalan penuh (investigasi → klarifikasi → jeda → lanjut → memo → keputusan); `CL-0120` butuh dua persetujuan; `CL-0099` tidak mengubah perilaku agen.
 
 ### M3 Penguatan (≤ 31 Des)
-- [ ] P1 `llm_cache` + `ReplayClient`, `LLM_MODE`
+- [x] P1 `llm_cache` + `ReplayClient`, `LLM_MODE`
 - [ ] P1 Dua koneksi DB dan `docs/DB-ROLES.md`
-- [ ] P1 `demo:reset` deterministik, uji determinisme seeder
+- [x] P1 `demo:reset` deterministik, uji determinisme seeder
 - [ ] P1 Dockerfile (php-fpm + nginx) dan konfigurasi tiga proses (web, worker, scheduler); deploy
 - [ ] P1 Uji penuh, penanganan kegagalan LLM, README lengkap, daftar library dan lisensi
 - [ ] P2 Mode review buta, pengingat tenggat klarifikasi
