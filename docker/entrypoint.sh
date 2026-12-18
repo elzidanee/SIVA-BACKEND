@@ -17,6 +17,10 @@ case "$1" in
         if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
             php artisan migrate --force
         fi
+        # Seeds the demo on the first start (no claims yet); later starts leave the data alone.
+        if [ "${SEED_IF_EMPTY:-false}" = "true" ]; then
+            php artisan demo:reset --if-empty --force
+        fi
         sed -i "s/listen 8080;/listen ${PORT:-8080};/" /etc/nginx/http.d/default.conf
         exec supervisord -c /etc/supervisord.conf
         ;;

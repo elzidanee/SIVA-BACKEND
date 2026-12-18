@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BatchController;
 use App\Http\Controllers\Api\V1\ClaimController;
 use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\DemoResetController;
 use App\Http\Controllers\Api\V1\EvaluationController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\ProposalController;
@@ -52,5 +53,10 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function (): void {
         ->middleware('throttle:sensitive')
         ->name('proposals.approve');
 
+    Route::get('/audit', [AuditController::class, 'index'])->name('audit.index');
     Route::get('/audit/verify', [AuditController::class, 'verify'])->name('audit.verify');
+
+    Route::post('/admin/demo/reset', DemoResetController::class)
+        ->middleware('throttle:sensitive')
+        ->name('admin.demo.reset');
 });

@@ -8,6 +8,7 @@ use App\Models\AuditLogEntry;
 use App\Support\CanonicalJson;
 use App\Support\IsoTime;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -55,6 +56,31 @@ final class AuditLog
                 'created_at' => $createdAt,
             ]);
         });
+    }
+
+    /**
+     * Entries newest first, for GET /audit.
+     *
+     * @param  array{event?: string|null, subject_type?: string|null, subject_id?: string|null}  $filters
+     * @return LengthAwarePaginator<int, AuditLogEntry>
+     */
+    public function paginate(array $filters, int $page, int $perPage): LengthAwarePaginator
+    {
+        $query = AuditLogEntry::query()->orderByDesc('seq');
+
+        if (($filters['event'] ?? null) !== null) {
+            $query->where('event', $filters['event']);
+        }
+
+        if (($filters['subject_type'] ?? null) !== null) {
+            $query->where('subject_type', $filters['subject_type']);
+        }
+
+        if (($filters['subject_id'] ?? null) !== null) {
+            $query->where('subject_id', $filters['subject_id']);
+        }
+
+        return $query->paginate($perPage, ['*'], 'page', $page);
     }
 
     /**

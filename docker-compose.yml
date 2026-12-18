@@ -1,6 +1,7 @@
 # Local stack with the production image: PostgreSQL + web + worker + scheduler.
 #   docker compose up --build
-#   docker compose exec web php artisan demo:reset --force   (needs ALLOW_DEMO_RESET=true)
+#   the web container migrates and seeds an empty database on start (SEED_IF_EMPTY);
+#   docker compose exec web php artisan demo:reset --force   resets it (needs ALLOW_DEMO_RESET=true)
 # Secrets come from your local .env (never committed). The API listens on http://localhost:8080.
 
 x-siva: &siva
@@ -50,6 +51,7 @@ services:
       QUEUE_CONNECTION: database
       LOG_CHANNEL: stderr
       RUN_MIGRATIONS: "true"
+      SEED_IF_EMPTY: "true"
     ports:
       - "8080:8080"
 

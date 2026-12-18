@@ -28,8 +28,8 @@ Pembaca utama: tim frontend (Next.js BFF) dan penguji API.
 | 16 | GET | `/audit/verify` | supervisor, admin | ✅ ada | [5.16](#516-get-auditverify) |
 | 17 | GET | `/evaluation/latest` | supervisor, admin | ✅ ada | [5.17](#517-get-evaluationlatest) |
 | 18 | POST | `/evaluation/run` | admin | ✅ ada | [5.18](#518-post-evaluationrun) |
-| 19 | GET | `/audit` | supervisor, admin | ⏳ belum ada | [5.19](#519-get-audit-belum-diimplementasikan) |
-| 20 | POST | `/admin/demo/reset` | admin | ⏳ belum ada | [5.20](#520-post-admindemoreset-belum-diimplementasikan) |
+| 19 | GET | `/audit` | supervisor, admin | ✅ ada | [5.19](#519-get-audit) |
+| 20 | POST | `/admin/demo/reset` | admin | ✅ ada | [5.20](#520-post-admindemoreset) |
 
 "semua" = setiap pengguna yang sudah login (verifier, supervisor, admin). "verifier+" = verifier, supervisor, admin. Karena verifier adalah peran terendah, "semua" dan "verifier+" saat ini berarti hal yang sama; pembedanya ada pada aturan di dalam endpoint (misalnya persetujuan kedua).
 
@@ -68,7 +68,7 @@ Endpoint daftar memakai `page` (mulai 1) dan `per_page` (1–100, bawaan 20):
 | HTTP | `code` | Arti |
 |---|---|---|
 | 401 | `UNAUTHENTICATED` | Token tidak ada, salah, atau kedaluwarsa |
-| 403 | `FORBIDDEN` | Peran tidak berhak, atau aturan persetujuan ganda dilanggar |
+| 403 | `FORBIDDEN` | Peran tidak berhak, aturan persetujuan ganda dilanggar, atau reset demo dinonaktifkan |
 | 404 | `NOT_FOUND` | Data tidak ada (ID salah, memo belum ada, belum ada evaluasi) |
 | 409 | `PROPOSAL_NOT_OPEN` | Proposal sudah tidak `proposed` |
 | 409 | `STALE_PROPOSAL` | Klaim berubah sejak proposal dibuat; proposal ditandai `superseded` |
@@ -86,7 +86,7 @@ Endpoint daftar memakai `page` (mulai 1) dan `per_page` (1–100, bawaan 20):
 |---|---|---|
 | `login` | 10/menit per IP | `POST /auth/login` |
 | `api` | 120/menit per pengguna | semua endpoint terautentikasi |
-| `sensitive` | 30/menit per pengguna (tambahan) | `POST /claims/{id}/runs`, `POST /proposals/{id}/approve`, `POST /batch/lane-a/proposals`, `POST /evaluation/run` |
+| `sensitive` | 30/menit per pengguna (tambahan) | `POST /claims/{id}/runs`, `POST /proposals/{id}/approve`, `POST /batch/lane-a/proposals`, `POST /evaluation/run`, `POST /admin/demo/reset` |
 
 Untuk polling trace agen, interval 2–3 detik aman di bawah batas `api`.
 
@@ -94,8 +94,8 @@ Untuk polling trace agen, interval 2–3 detik aman di bawah batas `api`.
 | Peran | Hak |
 |---|---|
 | `verifier` | Melihat antrean dan detail, menjalankan agen, menyetujui klarifikasi, memutuskan klaim, persetujuan pertama klaim bernilai besar, batch lane A |
-| `supervisor` | Semua hak verifier + persetujuan kedua klaim bernilai besar, `/audit/verify`, `/evaluation/latest` |
-| `admin` | Semua hak supervisor + `/evaluation/run` (dan reset demo) |
+| `supervisor` | Semua hak verifier + persetujuan kedua klaim bernilai besar, `/audit`, `/audit/verify`, `/evaluation/latest` |
+| `admin` | Semua hak supervisor + `/evaluation/run`, `/admin/demo/reset` |
 
 Akun demo (kata sandi dari `DEMO_PASSWORD`): `verifier@siva.test`, `supervisor@siva.test`, `admin@siva.test`.
 
@@ -574,24 +574,54 @@ Mengantre evaluasi baru. Admin saja. Body kosong.
 
 ---
 
-### 5.19 `GET /audit` *(belum diimplementasikan)*
-Direncanakan di PRD 14.2: log audit berpaginasi untuk supervisor dan admin. Usulan bentuk:
+### 5.19 `GET /audit`
+Log audit berpaginasi, terbaru dulu. Supervisor dan admin.
 
-**Query:** `page`, `per_page`, `event` (opsional), `subject_type` + `subject_id` (opsional, mis. riwayat satu klaim).
+**Query**
+| Param | Aturan | Keterangan |
+|---|---|---|
+| `event` | opsional, maks 100 | Nama peristiwa persis, mis. `decision.executed` |
+| `subject_type` | opsional, maks 50; **wajib bila `subject_id` diisi** | Mis. `claim`, `proposal`, `user`, `eval_run`, `system` |
+| `subject_id` | opsional, maks 50 | ID subjek (string), mis. `17` |
+| `page`, `per_page` | seperti 2.3 | |
 
 **200**
 ```json
 {
-  "data": [{"seq": 123, "event": "decision.executed", "actor_type": "user", "actor_id": 1,
-            "subject_type": "claim", "subject_id": 17, "payload": {"action": "hold"},
-            "hash": "…", "prev_hash": "…", "created_at": "2026-12-18T02:10:00.123456Z"}],
+  "data": [{
+    "seq": 123, "event": "decision.executed", "actor_type": "user", "actor_id": 1,
+    "subject_type": "claim", "subject_id": "17", "payload": {"action": "hold"},
+    "prev_hash": "9f2c…", "hash": "41ab…", "created_at": "2026-12-18T02:10:00.123456Z"
+  }],
   "meta": {"page": 1, "per_page": 20, "total": 123}
 }
 ```
-Peristiwa yang dicatat saat ini: `auth.login`, `claim.triaged`, `run.started`, `run.paused`, `run.resumed`, `run.completed`, `proposal.created`, `proposal.expired`, `approval.recorded`, `decision.executed`, `decision.tampered`, `clarification.approved`, `clarification.declined`, `clarification.sent`, `clarification.answered`, `evaluation.completed`.
+- `actor_type`: `user`, `agent`, atau `system`. `actor_id` `null` untuk `system`.
+- `subject_id` berupa string. `created_at` memakai presisi mikrodetik (bagian dari hash).
+- `hash` entri = sha256(`prev_hash` + isi entri); `prev_hash` entri pertama adalah 64 angka nol. Klien bisa menampilkan rantainya; pemeriksaan resmi tetap `GET /audit/verify`.
+- Riwayat satu klaim: `?subject_type=claim&subject_id=17`.
 
-### 5.20 `POST /admin/demo/reset` *(belum diimplementasikan)*
-Direncanakan di PRD 14.2: versi HTTP dari `php artisan demo:reset` untuk admin, hanya bila `ALLOW_DEMO_RESET=true` (bila tidak, 403). Usulan respons **202** `{"status": "queued"}`, karena reset mengisi ulang 300 klaim dan memakan waktu sekitar satu menit. Saat ini reset dilakukan lewat perintah artisan.
+Peristiwa yang dicatat: `auth.login`, `claim.triaged`, `run.started`, `run.paused`, `run.resumed`, `run.completed`, `proposal.created`, `proposal.expired`, `approval.recorded`, `decision.executed`, `decision.tampered`, `clarification.approved`, `clarification.declined`, `clarification.sent`, `clarification.answered`, `evaluation.completed`, `demo.reset`.
+
+**Kesalahan:** 403 untuk verifier; 422 untuk filter tidak valid.
+
+---
+
+### 5.20 `POST /admin/demo/reset`
+Mengembalikan data demo ke kondisi awal yang deterministik. Admin saja, dan hanya bila `ALLOW_DEMO_RESET=true`. Body kosong. Versi HTTP dari `php artisan demo:reset`.
+
+**202** `{"status": "queued"}`. Reset dijalankan worker dan memakan waktu sekitar satu menit.
+
+Yang terjadi:
+- Klaim, run, proposal, keputusan, memo, evaluasi, dan log audit dikosongkan lalu diisi ulang. ID-nya kembali sama seperti seed awal (checksum data identik).
+- **Akun dan token login tetap berlaku**; admin tidak perlu login ulang.
+- Jawaban LLM terekam (`llm_cache`) dipertahankan untuk mode replay.
+- Job yang masih menunggu di antrean dibuang (menunjuk data lama), lalu run agen awal diantrekan lagi.
+- Log audit dimulai ulang: entri `claim.triaged` dari seed, lalu `demo.reset` dengan `actor_id` admin dan checksum data.
+
+Reset berjalan dalam satu transaksi: data lama tetap terlihat sampai data baru siap, tanpa keadaan setengah terisi. Selama itu (~1 menit) request lain bisa tertahan menunggu, jadi sebaiknya frontend menampilkan "Reset sedang berjalan" lalu memuat ulang, mis. sampai entri audit `demo.reset` muncul.
+
+**Kesalahan:** 403 `FORBIDDEN` untuk verifier dan supervisor; 403 `FORBIDDEN` dengan pesan `Reset demo dinonaktifkan. Set ALLOW_DEMO_RESET=true untuk mengizinkannya.` bila reset tidak diizinkan; 429.
 
 ---
 
@@ -637,8 +667,7 @@ Direncanakan di PRD 14.2: versi HTTP dari `php artisan demo:reset` untuk admin, 
 ## 8. Perbedaan dengan PRD 14.2
 | Hal | PRD 14.2 | Implementasi |
 |---|---|---|
-| `GET /audit` | ada | belum diimplementasikan (5.19) |
-| `POST /admin/demo/reset` | ada | belum; tersedia sebagai `php artisan demo:reset` |
+| `POST /admin/demo/reset` | tidak dirinci | 202 lalu diproses worker; akun dan token tetap berlaku (D-049) |
 | Respons approve batch | tidak dirinci | field `released_claim_ids` |
 | Respons proposal | tidak dirinci | field `approvals` (jumlah persetujuan) |
 | Respons memo | `body_md`, `validated` | ditambah `source` (`llm`/`template`), `claim_version`, `run_id` |

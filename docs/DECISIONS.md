@@ -176,7 +176,7 @@ PHP XAMPP tidak membawa CA bundle, sehingga panggilan HTTPS ke Gemini gagal (`cU
 Faker menarik angka dari engine Mt19937 global PHP. Kode lain yang ikut menarik dari engine itu di tengah seeding (misalnya destructor yang dijalankan garbage collector) menggeser urutan, sehingga dua seed dengan `SEED` sama bisa berbeda; ini terlihat saat uji determinisme dijalankan setelah uji lain. `ReferenceSeeder` dan `ClaimSeeder` kini memakai `SeededRandom` (`Random\Randomizer` dengan engine `Mt19937` sendiri). Isi data sintetis berubah sekali karena itu; jumlah per lane, fixture, dan hasil evaluasi tetap sama.
 
 ### D-045 `demo:reset` dan checksum seed
-- `demo:reset` (hanya bila `ALLOW_DEMO_RESET=true`) melakukan `TRUNCATE` pada `decisions` dan `audit_log`, lalu `migrate:fresh --seed`. Isi `llm_cache` disalin dulu dan dikembalikan, agar mode replay tetap bisa memutar ulang jawaban LLM yang terekam.
+- `demo:reset` (hanya bila `ALLOW_DEMO_RESET=true`) mengosongkan data demo lalu menjalankan seeder; cara pengosongannya diubah di D-049. Isi `llm_cache` tidak ikut dihapus, agar mode replay tetap bisa memutar ulang jawaban LLM yang terekam.
 - `SeedChecksum` meng-hash tabel referensi, klaim, baris, dokumen, temuan, dan `ground_truth`, tanpa `created_at`/`updated_at` dan tanpa `priority_score` (bergantung pada jam saat dihitung). Hash dicetak oleh `demo:reset`.
 - Uji determinisme menjalankan dua kali `demo:reset` di luar transaksi tes, karena sequence id PostgreSQL tidak ikut di-rollback.
 
@@ -189,7 +189,18 @@ Faker menarik angka dari engine Mt19937 global PHP. Kode lain yang ikut menarik 
 Diputuskan 18 Des 2026. Bila `DecisionGate` dan `AuditLog` menulis lewat koneksi `pgsql_gate`, satu persetujuan terbagi ke dua transaksi: tidak atomik lagi, dan insert `decisions` lewat koneksi gate (yang mengambil kunci `FOR KEY SHARE` pada klaim lewat foreign key) akan menunggu kunci `FOR UPDATE` yang dipegang koneksi utama di proses yang sama, sehingga macet. Audit juga ditulis dari job di luar gerbang. Perlindungan yang ada dinilai cukup: trigger insert-only pada `decisions` dan `audit_log`, tanda tangan Ed25519 yang diverifikasi saat eksekusi, rantai hash audit, dan uji arsitektur yang melarang kode agen menyentuh model keputusan, persetujuan, dan audit. `DB_GATE_*` dan `docs/DB-ROLES.md` tidak dibuat.
 
 ### D-048 Image Docker
-Satu image (`php:8.5-fpm-alpine`) untuk tiga proses yang dipilih lewat perintah kontainer: `web` (nginx + php-fpm lewat supervisord, migrasi bila `RUN_MIGRATIONS=true`), `worker` (`queue:work`), `scheduler` (`schedule:work`). Konfigurasi berada di folder `docker/` (disetujui pemilik proyek). Dependensi dev Composer tidak dipasang, sehingga Scramble (`/docs/api`) tidak tersedia di image produksi.
+Satu image (`alpine:3.25` dengan paket `php85-*` siap pakai) untuk tiga proses yang dipilih lewat perintah kontainer: `web` (nginx + php-fpm lewat supervisord, migrasi bila `RUN_MIGRATIONS=true`), `worker` (`queue:work`), `scheduler` (`schedule:work`). Konfigurasi berada di folder `docker/` (disetujui pemilik proyek). Dependensi dev Composer tidak dipasang, sehingga Scramble (`/docs/api`) tidak tersedia di image produksi.
+Image `php:8.5-fpm-alpine` sempat dicoba, tetapi ekstensinya (bcmath, intl, pcntl, pdo_pgsql) harus dikompilasi dan unduhan toolchain-nya macet di jaringan pengembang; paket Alpine tidak perlu kompilasi dan menghasilkan image 235 MB.
+
+### D-049 Reset demo lewat HTTP dan cara pengosongan data
+- `POST /admin/demo/reset` (PRD 14.2) hanya untuk admin dan hanya bila `ALLOW_DEMO_RESET=true` (bila tidak: 403 `FORBIDDEN`). Reset mengisi ulang 300 klaim, sekitar satu menit, terlalu lama untuk satu request; karena itu endpoint menjawab 202 dan job `ResetDemo` menjalankannya di worker. Job memeriksa ulang `ALLOW_DEMO_RESET` sebelum mulai.
+- `migrate:fresh` tidak lagi dipakai. Ia menghapus tabel `users` dan `personal_access_tokens` (admin yang meminta reset ikut ter-logout) serta tabel `jobs` milik worker yang sedang menjalankan reset, sehingga ID job lama dan baru bisa bertabrakan. `DemoResetter` kini menjalankan `migrate` (untuk DB kosong), lalu `TRUNCATE ... RESTART IDENTITY CASCADE` pada semua tabel kecuali tabel sistem (`DemoResetter::KEEP_TABLES`: migrasi, akun, token, sesi, cache, antrean, `llm_cache`), menghapus job yang masih menunggu (job itu menunjuk data lama), lalu `db:seed`.
+- ID data demo tetap sama karena identitas di-restart; checksum di DB dev tetap `cb80286…`, sama dengan hasil `migrate:fresh`.
+- Setiap reset dicatat di audit yang baru (setelah entri triase dari seed) sebagai `demo.reset`, dengan pelakunya (`user` untuk endpoint, `system` untuk perintah artisan) dan checksum data.
+- Pengosongan dan seed berjalan dalam satu transaksi, dan checksum dihitung sebelum commit. Tanpa itu, worker yang sedang hidup langsung memproses run agen yang diantrekan seeder dan mengubah klaim sebelum checksum dihitung (terlihat saat uji `docker compose`: checksum berbeda). Selama reset (~1 menit) request lain menunggu kunci tabel, lalu melihat data baru; tidak ada keadaan setengah terisi.
+
+### D-050 `GET /audit`
+Log audit berpaginasi untuk supervisor dan admin, terbaru dulu (`seq` menurun), dengan filter `event`, `subject_type` + `subject_id`. Setiap entri menyertakan `prev_hash` dan `hash` agar klien bisa menelusuri rantai sendiri; pemeriksaan resmi tetap `GET /audit/verify`.
 
 ## Keputusan terbuka (PRD 19.3)
 1. Laravel AI SDK atau loop sendiri: **loop sendiri** (D-032).
